@@ -21,5 +21,28 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Tangani token CSRF/sesi yang sudah kedaluwarsa dengan ramah.
+        // Tanpa ini Laravel menampilkan halaman "419 Page Expired" yang membingungkan.
+        $exceptions->render(function (\Throwable $e, \Illuminate\Http\Request $request) {
+            $isCsrfTokenMismatch = $e instanceof \Illuminate\Session\TokenMismatchException
+                || ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpException && $e->getStatusCode() === 419);
+
+            if (!$isCsrfTokenMismatch) {
+                return null;
+            }
+
+            $message = 'Sesi Anda telah berakhir. Silakan muat ulang halaman lalu coba lagi.';
+
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'status' => false,
+                    'message' => $message,
+                ], 419);
+            }
+
+            return redirect()
+                ->back(fallback: route('login'))
+                ->withInput($request->except(['password', 'password_confirmation', '_token']))
+                ->with('error', $message);
+        });
     })->create();

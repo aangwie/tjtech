@@ -15,123 +15,366 @@ const path = require("path");
 
 const app = express();
 const port = process.env.PORT || 3000;
+const AUTH_ROOT = path.join(__dirname, "auth");
 
-// Simple file logging for shared hosting debugging
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
 const logFile = path.join(__dirname, "gateway.log");
 const logStream = fs.createWriteStream(logFile, { flags: "a" });
+
 function logToFile(msg) {
     const timestamp = new Date().toISOString();
-    logStream.write(`[${timestamp}] ${msg}\n`);
-    console.log(msg);
+    const line = `[${timestamp}] ${msg}`;
+    logStream.write(line + "\n");
+    console.log(line);
 }
 
-app.use(cors());
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+// ---------------------------------------------------------------------------
+// Multi-session state
+// Setiap tenant/superadmin memiliki session id sendiri, contoh: "user-2".
+// ---------------------------------------------------------------------------
+/**
+ * @type {Map<string, {
+ *   id: string,
+ *   sock: any,
+ *   qr: string|null,
+ *   status: string,
+ *   number: string|null,
+ *   starting: boolean,
+ *   loggedOut: boolean,
+ *   reconnectTimer: any,
+ * }>}
+ */
+const sessions = new Map();
 
-let sock;
-let qrCode = null;
-let connectionStatus = "disconnected";
-let connectedNumber = null;
+function normalizeSessionId(raw) {
+    const value = String(raw || "default").trim();
+    const safe = value.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 64);
+    return safe || "default";
+}
 
-async function connectToWhatsApp() {
-    logToFile("Starting connection to WhatsApp...");
+function getSessionState(id) {
+    if (!sessions.has(id)) {
+        sessions.set(id, {
+            id,
+            sock: null,
+            qr: null,
+            status: "disconnected",
+            number: null,
+            starting: false,
+            loggedOut: false,
+            reconnectTimer: null,
+        });
+    }
+    return sessions.get(id);
+}
+
+function authDirFor(id) {
+    return path.join(AUTH_ROOT, id);
+}
+
+function clearReconnect(state) {
+    if (state.reconnectTimer) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+    }
+}
+
+function replaceSessionState(id) {
+    clearReconnect(sessions.get(id));
+    if (sessions.get(id)?.sock) {
+        try {
+            sessions.get(id).sock.end(undefined);
+        } catch (e) {
+            /* ignore */
+        }
+    }
+    sessions.delete(id);
+    return getSessionState(id);
+}
+
+async function startSession(state) {
+    if (!state || state.starting || state.status === "connected") {
+        return state;
+    }
+
+    // Jika sesi sudah punya socket aktif, jangan buat socket baru.
+    if (state.sock) {
+        return state;
+    }
+
+    state.starting = true;
+    state.loggedOut = false;
+    state.status = "connecting";
+    state.qr = null;
+    state.number = null;
+
+    const authDir = authDirFor(state.id);
+
     try {
-        connectionStatus = "connecting";
-        const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, "auth_info_baileys"));
-        const { version, isLatest } = await fetchLatestBaileysVersion();
+        fs.mkdirSync(authDir, { recursive: true });
 
-        sock = makeWASocket({
+        logToFile(`[${state.id}] Starting WhatsApp session...`);
+
+        const { state: authState, saveCreds } = await useMultiFileAuthState(authDir);
+
+        let version;
+        try {
+            const latest = await fetchLatestBaileysVersion();
+            version = latest.version;
+        } catch (e) {
+            logToFile(`[${state.id}] fetchLatestBaileysVersion failed: ${e.message}`);
+        }
+
+        const sock = makeWASocket({
             version,
             printQRInTerminal: true,
             auth: {
-                creds: state.creds,
-                keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "silent" })),
+                creds: authState.creds,
+                keys: makeCacheableSignalKeyStore(
+                    authState.keys,
+                    pino({ level: "silent" })
+                ),
             },
             logger: pino({ level: "silent" }),
         });
+
+        state.sock = sock;
 
         sock.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect, qr } = update;
 
             if (qr) {
-                qrCode = await qrcode.toDataURL(qr);
-                connectionStatus = "connecting";
+                try {
+                    state.qr = await qrcode.toDataURL(qr);
+                } catch (e) {
+                    logToFile(`[${state.id}] QR generation failed: ${e.message}`);
+                }
+                state.status = "connecting";
+                logToFile(`[${state.id}] QR ready, waiting for scan.`);
             }
 
             if (connection === "connecting") {
-                connectionStatus = "connecting";
-                logToFile("Connecting to WhatsApp...");
+                state.status = "connecting";
             } else if (connection === "close") {
-                const statusCode = lastDisconnect?.error?.output?.statusCode;
-                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                const statusCode =
+                    lastDisconnect?.error?.output?.statusCode ||
+                    lastDisconnect?.error?.statusCode;
+                const loggedOut =
+                    statusCode === DisconnectReason.loggedOut || statusCode === 401;
 
-                logToFile(`Connection closed. Reason: ${statusCode}, Reconnecting: ${shouldReconnect}`);
+                state.sock = null;
+                state.qr = null;
+                state.number = null;
+                state.status = "disconnected";
+                state.loggedOut = loggedOut;
 
-                connectionStatus = "disconnected";
-                qrCode = null;
-                connectedNumber = null;
+                logToFile(
+                    `[${state.id}] Connection closed. Reason: ${statusCode}, loggedOut: ${loggedOut}`
+                );
 
-                if (shouldReconnect) {
-                    connectToWhatsApp();
+                if (loggedOut) {
+                    try {
+                        fs.rmSync(authDir, { recursive: true, force: true });
+                    } catch (e) {
+                        /* ignore */
+                    }
+                } else {
+                    // Reconnect otomatis dengan jeda agar tidak spam.
+                    clearReconnect(state);
+                    state.reconnectTimer = setTimeout(() => {
+                        state.reconnectTimer = null;
+                        if (!state.loggedOut) {
+                            startSession(state);
+                        }
+                    }, 3000);
                 }
             } else if (connection === "open") {
-                connectionStatus = "connected";
-                qrCode = null;
-                connectedNumber = sock.user?.id;
-                logToFile("WhatsApp connected as: " + connectedNumber);
+                state.status = "connected";
+                state.qr = null;
+                state.number = sock.user?.id
+                    ? String(sock.user.id).split(":")[0].split("@")[0]
+                    : null;
+                logToFile(`[${state.id}] WhatsApp connected as ${state.number}`);
             }
         });
 
         sock.ev.on("creds.update", saveCreds);
     } catch (err) {
-        logToFile("Fatal Connection Error: " + err.message);
+        logToFile(`[${state.id}] Fatal connection error: ${err.message}`);
+        state.sock = null;
+        state.status = "disconnected";
+    } finally {
+        state.starting = false;
     }
+
+    return state;
 }
 
-// API Endpoints
-app.get("/", (req, res) => {
-    // CloudLinux check expects exact content-type matching often
-    res.setHeader('Content-Type', 'text/html');
-    res.send("WhatsApp Gateway is running.");
+function ensureSession(rawId, autoStart = true) {
+    const id = normalizeSessionId(rawId);
+    const state = getSessionState(id);
+
+    if (autoStart && !state.loggedOut && !state.sock && !state.starting) {
+        startSession(state);
+    }
+
+    return state;
+}
+
+function sessionSummary(state) {
+    return {
+        session: state.id,
+        status: state.status,
+        qr: state.qr,
+        number: state.number,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// HTTP server
+// ---------------------------------------------------------------------------
+app.use(cors());
+app.use(bodyParser.json({ limit: "5mb" }));
+app.use(bodyParser.urlencoded({ extended: true }));
+
+const router = express.Router();
+
+router.get("/", (req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.send(
+        `WhatsApp Gateway is running.<br>Sessions: ${sessions.size}<br>Use /status?session=user-2`
+    );
 });
 
-app.get("/status", (req, res) => {
+router.get("/status", (req, res) => {
+    const state = ensureSession(req.query.session, true);
+    res.json(sessionSummary(state));
+});
+
+router.get("/sessions", (req, res) => {
+    const list = Array.from(sessions.values()).map(sessionSummary);
+    res.json({ status: "ok", sessions: list });
+});
+
+router.post("/connect", (req, res) => {
+    const id = normalizeSessionId(req.body?.session || req.query.session);
+
+    // Jika sesi sedang logged out, mulai ulang dari state bersih.
+    let state = getSessionState(id);
+    if (state.loggedOut) {
+        state = replaceSessionState(id);
+    }
+
+    startSession(state);
     res.json({
-        status: connectionStatus,
-        qr: qrCode,
-        number: connectedNumber ? connectedNumber.split(':')[0] : null
+        ...sessionSummary(state),
+        status: state.status === "disconnected" ? "connecting" : state.status,
     });
 });
 
-app.post("/send", async (req, res) => {
-    const { number, message } = req.body;
+router.post("/qr", (req, res) => {
+    const state = ensureSession(req.body?.session || req.query.session, true);
+    res.json(sessionSummary(state));
+});
 
-    if (connectionStatus !== "connected") {
-        return res.status(500).json({ status: false, message: "WhatsApp not connected" });
+router.post("/send", async (req, res) => {
+    const id = normalizeSessionId(req.body?.session || req.query.session);
+    const { number, message } = req.body || {};
+
+    if (!number || !message) {
+        return res.status(400).json({ status: false, message: "number dan message wajib diisi" });
+    }
+
+    const state = ensureSession(id, true);
+
+    if (state.status !== "connected" || !state.sock) {
+        return res.status(503).json({
+            status: false,
+            message: `WhatsApp sesi "${id}" belum terhubung. Buka menu WhatsApp Gateway lalu scan QR.`,
+        });
     }
 
     try {
-        const jid = number.includes("@s.whatsapp.net") ? number : `${number}@s.whatsapp.net`;
-        await sock.sendMessage(jid, { text: message });
-        res.json({ status: true, message: "Message sent" });
+        const jid = String(number).includes("@s.whatsapp.net")
+            ? String(number)
+            : `${String(number).replace(/[^0-9]/g, "")}@s.whatsapp.net`;
+
+        await state.sock.sendMessage(jid, { text: message });
+        res.json({ status: true, message: "Message sent", session: id });
     } catch (error) {
-        res.status(500).json({ status: false, message: error.message });
+        logToFile(`[${id}] Send error: ${error.message}`);
+        res.status(500).json({ status: false, message: error.message, session: id });
     }
 });
 
-app.post("/logout", async (req, res) => {
+router.post("/logout", async (req, res) => {
+    const id = normalizeSessionId(req.body?.session || req.query.session);
+    const state = getSessionState(id);
+
+    state.loggedOut = true;
+    clearReconnect(state);
+
     try {
-        await sock.logout();
-        fs.rmSync(path.join(__dirname, "auth_info_baileys"), { recursive: true, force: true });
-        res.json({ status: true, message: "Logged out" });
-        connectToWhatsApp();
+        if (state.sock) {
+            await state.sock.logout();
+        }
     } catch (error) {
-        res.status(500).json({ status: false, message: error.message });
+        logToFile(`[${id}] Logout error: ${error.message}`);
     }
+
+    try {
+        if (state.sock) state.sock.end(undefined);
+    } catch (e) {
+        /* ignore */
+    }
+
+    try {
+        fs.rmSync(authDirFor(id), { recursive: true, force: true });
+    } catch (e) {
+        /* ignore */
+    }
+
+    state.sock = null;
+    state.qr = null;
+    state.number = null;
+    state.status = "disconnected";
+
+    logToFile(`[${id}] Session logged out.`);
+
+    res.json({
+        status: true,
+        message: "Logged out",
+        session: id,
+        connection: "disconnected",
+    });
+});
+
+// Daftarkan router di root DAN di /server.js agar kompatibel dengan Base URL
+// seperti http://gateway.billnesia.com/server.js
+app.use("/", router);
+app.use("/server.js", router);
+
+app.use((req, res) => {
+    res.status(404).json({ status: false, message: "Endpoint not found" });
 });
 
 app.listen(port, () => {
     console.log(`WhatsApp Gateway listening at http://localhost:${port}`);
-    connectToWhatsApp();
+    console.log(`Base URL yang bisa dipakai: http://<host>:${port} atau http://<host>:${port}/server.js`);
+
+    // Mulai sesi yang sudah pernah punya auth folder, supaya tenant yang sudah
+    // scan sebelumnya langsung kembali terhubung tanpa perlu scan ulang.
+    try {
+        if (fs.existsSync(AUTH_ROOT)) {
+            for (const entry of fs.readdirSync(AUTH_ROOT, { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    ensureSession(entry.name, true);
+                }
+            }
+        }
+    } catch (e) {
+        logToFile(`Failed to restore sessions: ${e.message}`);
+    }
 });

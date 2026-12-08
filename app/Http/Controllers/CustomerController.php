@@ -87,41 +87,54 @@ class CustomerController extends Controller
         }
 
         $request->validate([
-            'name' => 'required',
-            'internet_number' => 'required|unique:customers,internet_number', // Validasi baru
-            'pppoe_username' => 'required|unique:customers,pppoe_username',
-            'pppoe_password' => 'required',
-            'profile' => 'required',
-            'monthly_price' => 'required|numeric',
+            'name' => 'required|string|max:255',
+            'internet_number' => 'required|string|max:50|unique:customers,internet_number',
+            'pppoe_username' => 'required|string|max:255|unique:customers,pppoe_username',
+            'pppoe_password' => 'required|string|max:255',
+            // Profile boleh kosong ketika router belum terhubung / belum punya profile.
+            'profile' => 'nullable|string|max:255',
+            'monthly_price' => 'required|numeric|min:0',
+            'operator_id' => 'nullable|exists:users,id',
         ]);
 
+        // Normalisasi input opsional (hindari "" masuk ke kolom integer).
+        $profile = $request->filled('profile') ? $request->input('profile') : 'default';
+        $operatorId = $request->filled('operator_id') ? (int) $request->input('operator_id') : null;
+
         try {
-            // 1. Simpan ke Mikrotik (Username & Password tetap dipakai disini)
-            $this->mikrotik->addSecret([
+            // 1. Simpan ke Mikrotik (Username & Password tetap dipakai disini).
+            //    Jika router sedang offline, data tetap disimpan ke database.
+            $mikrotikOk = $this->mikrotik->addSecret([
                 'username' => $request->pppoe_username,
                 'password' => $request->pppoe_password,
-                'profile' => $request->profile,
-                'comment' => $request->name . " (" . $request->internet_number . ")" // Opsional: Tambah No Inet di komentar mikrotik
+                'profile' => $profile,
+                'comment' => $request->name . " (" . $request->internet_number . ")"
             ]);
 
             // 2. Simpan ke Database
             Customer::create([
-                'internet_number' => $request->internet_number, // Simpan No Internet
+                'internet_number' => $request->internet_number,
                 'name' => $request->name,
                 'phone' => $request->phone,
                 'pppoe_username' => $request->pppoe_username,
                 'pppoe_password' => $request->pppoe_password,
-                'profile' => $request->profile,
+                'profile' => $profile,
                 'monthly_price' => $request->monthly_price,
                 'is_active' => true,
-                'operator_id' => $request->operator_id,
+                'operator_id' => $operatorId,
                 'address' => $request->address,
-                'latitude' => $request->latitude,
-                'longitude' => $request->longitude,
+                'latitude' => $request->latitude ?: null,
+                'longitude' => $request->longitude ?: null,
                 'notes' => $request->notes,
             ]);
 
-            return back()->with('success', 'Pelanggan berhasil ditambahkan.');
+            $message = 'Pelanggan berhasil ditambahkan.';
+
+            if (!$mikrotikOk) {
+                $message .= ' Catatan: data tersimpan di aplikasi, namun gagal sinkron ke Mikrotik (router tidak terhubung).';
+            }
+
+            return back()->with('success', $message);
         } catch (\Exception $e) {
             return back()->with('error', 'Gagal: ' . $e->getMessage());
         }
@@ -133,45 +146,57 @@ class CustomerController extends Controller
         $customer = Customer::findOrFail($id);
 
         $request->validate([
-            'internet_number' => 'required|unique:customers,internet_number,' . $id,
-            'name' => 'required',
-            'monthly_price' => 'required|numeric',
-            'profile' => 'required', // Validasi Profile Baru
+            'internet_number' => 'required|string|max:50|unique:customers,internet_number,' . $id,
+            'name' => 'required|string|max:255',
+            'monthly_price' => 'required|numeric|min:0',
+            // Profile boleh kosong; gunakan profile lama jika tidak diubah.
+            'profile' => 'nullable|string|max:255',
+            'operator_id' => 'nullable|exists:users,id',
         ]);
 
+        $profile = $request->filled('profile')
+            ? $request->input('profile')
+            : ($customer->profile ?: 'default');
+        $operatorId = $request->filled('operator_id') ? (int) $request->input('operator_id') : null;
+        $isActive = $request->boolean('is_active');
+
+        // 1. Update ke Mikrotik. Kegagalan sinkronisasi tidak boleh
+        //    menggagalkan penyimpanan data di aplikasi.
+        $mikrotikOk = true;
+
         try {
-            // 1. Update ke Mikrotik (Sinkronisasi Profile dan Status)
             $mikrotikData = [
-                'profile' => $request->profile
+                'profile' => $profile,
+                'disabled' => $isActive ? 'false' : 'true',
             ];
 
-            if ($request->has('is_active')) {
-                $mikrotikData['disabled'] = $request->is_active ? 'false' : 'true';
-            }
-
-            $this->mikrotik->updateSecret($customer->pppoe_username, $mikrotikData);
-
-            // 2. Update Database Lokal
-            $customer->update([
-                'internet_number' => $request->internet_number,
-                'name' => $request->name,
-                'phone' => $request->phone,
-                'monthly_price' => $request->monthly_price,
-                'operator_id' => $request->operator_id,
-                'address' => $request->address,
-                'latitude' => $request->latitude,
-                'longitude' => $request->longitude,
-                'profile' => $request->profile,
-                'notes' => $request->notes,
-                'is_active' => $request->has('is_active') ? (bool) $request->is_active : $customer->is_active,
-            ]);
-
-            return back()->with('success', 'Data pelanggan & Paket Internet (Profile) berhasil diperbarui.');
+            $mikrotikOk = $this->mikrotik->updateSecret($customer->pppoe_username, $mikrotikData);
         } catch (\Exception $e) {
-            // Jika mikrotik mati, update DB saja tapi beri peringatan, atau gagalkan keduanya.
-            // Disini kita gagalkan agar data tetap sinkron.
-            return back()->with('error', 'Gagal update ke Mikrotik: ' . $e->getMessage());
+            $mikrotikOk = false;
         }
+
+        // 2. Update Database Lokal
+        $customer->update([
+            'internet_number' => $request->internet_number,
+            'name' => $request->name,
+            'phone' => $request->phone,
+            'monthly_price' => $request->monthly_price,
+            'operator_id' => $operatorId,
+            'address' => $request->address,
+            'latitude' => $request->latitude ?: null,
+            'longitude' => $request->longitude ?: null,
+            'profile' => $profile,
+            'notes' => $request->notes,
+            'is_active' => $isActive,
+        ]);
+
+        $message = 'Data pelanggan & Paket Internet (Profile) berhasil diperbarui.';
+
+        if (!$mikrotikOk) {
+            $message .= ' Catatan: data tersimpan di aplikasi, namun gagal sinkron ke Mikrotik (router tidak terhubung).';
+        }
+
+        return back()->with('success', $message);
     }
 
     // 4. Hapus User (Dari DB & Mikrotik OPSIONAL)

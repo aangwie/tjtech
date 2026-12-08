@@ -48,7 +48,12 @@ class WhatsappController extends Controller
         $message = $request->message;
 
         try {
-            $response = WhatsappService::send($target, $message);
+            // Gunakan sesi WhatsApp milik tenant pemilik API key.
+            $response = WhatsappService::send(
+                $target,
+                $message,
+                WhatsappService::tenantAdminId($user)
+            );
 
             if ($response['status'] === true) {
                 return response()->json([

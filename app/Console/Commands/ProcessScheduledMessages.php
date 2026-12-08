@@ -74,7 +74,12 @@ class ProcessScheduledMessages extends Command
                 $msg = str_replace('{tagihan}', number_format($customer->monthly_price, 0, ',', '.'), $msg);
 
                 // Send message
-                $result = $this->waService->send($customer->phone, $msg);
+                // Gunakan WhatsApp milik tenant pemilik pelanggan.
+                $result = $this->waService->send(
+                    $customer->phone,
+                    $msg,
+                    $customer->admin_id ?: $scheduledMessage->admin_id
+                );
 
                 if ($result['status']) {
                     $successCount++;

@@ -2,6 +2,36 @@
 
 use Illuminate\Support\Str;
 
+/*
+|--------------------------------------------------------------------------
+| Normalisasi nilai environment
+|--------------------------------------------------------------------------
+|
+| Nilai "null" di file .env dibaca sebagai string "null" oleh phpdotenv pada
+| beberapa versi. Jika dipakai sebagai domain cookie, browser akan menolak
+| cookie sesi sehingga token CSRF tidak pernah tersimpan dan muncul error
+| "419 Page Expired". Di sini nilai tersebut dinormalisasi menjadi null.
+|
+*/
+
+$sessionDomain = env('SESSION_DOMAIN');
+if (is_string($sessionDomain)) {
+    $sessionDomain = trim($sessionDomain);
+    if ($sessionDomain === '' || strcasecmp($sessionDomain, 'null') === 0) {
+        $sessionDomain = null;
+    }
+}
+
+$sessionSecure = env('SESSION_SECURE_COOKIE', false);
+if (is_string($sessionSecure)) {
+    $sessionSecure = trim($sessionSecure);
+    if ($sessionSecure === '' || strcasecmp($sessionSecure, 'null') === 0) {
+        $sessionSecure = false;
+    } else {
+        $sessionSecure = filter_var($sessionSecure, FILTER_VALIDATE_BOOLEAN);
+    }
+}
+
 return [
 
     /*
@@ -156,7 +186,7 @@ return [
     |
     */
 
-    'domain' => env('SESSION_DOMAIN'),
+    'domain' => $sessionDomain,
 
     /*
     |--------------------------------------------------------------------------
@@ -169,7 +199,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    'secure' => $sessionSecure,
 
     /*
     |--------------------------------------------------------------------------

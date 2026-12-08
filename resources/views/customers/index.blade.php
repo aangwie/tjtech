@@ -6,6 +6,22 @@
 
 @section('content')
 
+    @if ($errors->any())
+        <div class="mb-6 rounded-xl border border-red-200 bg-red-50 p-4">
+            <div class="flex items-start gap-3">
+                <i class="fas fa-exclamation-circle text-red-500 mt-0.5"></i>
+                <div>
+                    <p class="text-sm font-bold text-red-700">Data belum bisa disimpan:</p>
+                    <ul class="mt-1 list-disc list-inside text-sm text-red-600">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div x-data="{ 
                                             showAddModal: false, 
                                             showEditModal: false, 
@@ -336,10 +352,20 @@
                                             <label class="block text-sm font-medium text-slate-900">Server Profile</label>
                                             <select name="profile"
                                                 class="mt-1 block w-full rounded-md border-0 py-1.5 text-slate-900 ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-primary-600 sm:text-sm sm:leading-6">
-                                                @if(isset($profiles)) @foreach($profiles as $p) <option
-                                                value="{{ $p['name'] }}">{{ $p['name'] }}</option> @endforeach @else
-                                                    <option value="default">Default</option> @endif
+                                                @if(!empty($profiles))
+                                                    @foreach($profiles as $p)
+                                                        <option value="{{ $p['name'] }}">{{ $p['name'] }}</option>
+                                                    @endforeach
+                                                @else
+                                                    <option value="default">Default (Router belum terhubung)</option>
+                                                @endif
                                             </select>
+                                            @if(empty($profiles))
+                                                <p class="mt-1 text-[10px] text-amber-600">
+                                                    Daftar profile belum tersedia karena router belum terhubung.
+                                                    Data tetap bisa disimpan dengan profile "Default".
+                                                </p>
+                                            @endif
                                         </div>
 
                                         <h4
@@ -455,9 +481,13 @@
                                                 (Profile)</label>
                                             <select name="profile" id="editProfile"
                                                 class="mt-2 block w-full rounded-md border-0 py-1.5 pl-3 pr-10 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 text-slate-900 dark:text-white bg-white dark:bg-slate-700 focus:ring-2 focus:ring-primary-600 sm:text-sm sm:leading-6">
-                                                @if(isset($profiles)) @foreach($profiles as $p) <option
-                                                value="{{ $p['name'] }}">{{ $p['name'] }}</option> @endforeach @else
-                                                    <option value="default">Default</option> @endif
+                                                @if(!empty($profiles))
+                                                    @foreach($profiles as $p)
+                                                        <option value="{{ $p['name'] }}">{{ $p['name'] }}</option>
+                                                    @endforeach
+                                                @else
+                                                    <option value="default">Default (Router belum terhubung)</option>
+                                                @endif
                                             </select>
                                             <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Perubahan profile
                                                 akan langsung
@@ -470,6 +500,7 @@
                                             </div>
                                             <div>
                                                 <label class="relative inline-flex items-center cursor-pointer">
+                                                    <input type="hidden" name="is_active" value="0">
                                                     <input type="checkbox" name="is_active" id="editIsActive" value="1" class="sr-only peer">
                                                     <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 dark:peer-focus:ring-primary-800 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-primary-600"></div>
                                                 </label>
@@ -811,7 +842,22 @@
                 $('#editPhone').val($(this).data('phone'));
                 $('#editPrice').val($(this).data('price'));
                 $('#editOperator').val($(this).data('operator'));
-                $('#editProfile').val($(this).data('profile'));
+
+                // Pastikan profile pelanggan tetap tersedia di dropdown,
+                // meskipun router sedang offline / profile tidak terdaftar.
+                let currentProfile = $(this).data('profile');
+                if (currentProfile) {
+                    let exists = $('#editProfile option').filter(function () {
+                        return this.value === String(currentProfile);
+                    }).length > 0;
+
+                    if (!exists) {
+                        $('#editProfile').append(new Option(currentProfile, currentProfile));
+                    }
+
+                    $('#editProfile').val(currentProfile);
+                }
+
                 $('#editAddress').val($(this).data('address'));
                 $('#editNotes').val($(this).data('notes'));
                 $('#editLat').val(rawLat);

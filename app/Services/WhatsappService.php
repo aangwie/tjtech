@@ -3,151 +3,271 @@
 namespace App\Services;
 
 use App\Models\WhatsappSetting;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class WhatsappService
 {
     /**
-     * Helper to check if a WhatsappSetting model instance is properly configured
+     * Base URL default gateway WhatsApp (self-hosted Baileys).
+     * Cukup host/domain. Path "/server.js" hanyalah nama file entry point
+     * Node.js di hosting, BUKAN bagian dari URL API gateway.
      */
-    private static function isSettingConfigured($setting)
+    public const DEFAULT_GATEWAY_URL = 'http://gateway.billnesia.com';
+
+    /**
+     * Tentukan ID admin/tenant yang memiliki data WhatsApp.
+     * Operator memakai data admin (parent)-nya.
+     */
+    public static function tenantAdminId($user = null): ?int
+    {
+        $user = $user ?: Auth::user();
+
+        if (!$user) {
+            return null;
+        }
+
+        if ($user->isOperator()) {
+            return $user->parent_id ? (int) $user->parent_id : (int) $user->id;
+        }
+
+        return (int) $user->id;
+    }
+
+    /**
+     * ID sesi WhatsApp per tenant. Superadmin dan setiap tenant memiliki
+     * sesi masing-masing sehingga tidak saling bentrok di gateway.
+     */
+    public static function sessionIdFor(?int $adminId): string
+    {
+        return 'user-' . ($adminId ?: 'guest');
+    }
+
+    /**
+     * Normalisasi Base URL gateway.
+     * Base URL yang dipakai cukup host/domain, contoh:
+     *   http://gateway.billnesia.com
+     *
+     * Jika terlanjur diisi "http://gateway.billnesia.com/server.js"
+     * (nama file entry point Node.js), path file tersebut dibuang.
+     */
+    public static function normalizeBaseUrl(?string $url): string
+    {
+        $url = trim((string) $url);
+
+        if ($url === '' || $url === 'null') {
+            return '';
+        }
+
+        if (!preg_match('~^https?://~i', $url)) {
+            $url = 'http://' . $url;
+        }
+
+        // Buang nama file entry point jika ikut dimasukkan.
+        $url = preg_replace('~/(server|index)\.js/?$~i', '', $url);
+        $url = preg_replace('~/+$~', '', $url);
+
+        return $url;
+    }
+
+    public static function gatewayUrl(?WhatsappSetting $setting): string
+    {
+        $url = self::normalizeBaseUrl($setting->wa_gateway_url ?? '');
+
+        return $url !== '' ? $url : self::DEFAULT_GATEWAY_URL;
+    }
+
+    /**
+     * Request JSON ke gateway. Mengembalikan array terstruktur agar pemanggil
+     * bisa membedakan "tidak reachable" vs "response tidak valid".
+     *
+     * @return array{ok: bool, code: int, data: array|null, error: string}
+     */
+    private static function gatewayJsonRequest(
+        string $method,
+        string $url,
+        array $options = [],
+        int $timeout = 8
+    ): array {
+        try {
+            $client = new \GuzzleHttp\Client();
+            $response = $client->request($method, $url, array_merge([
+                'timeout' => $timeout,
+                'http_errors' => false,
+                'headers' => ['Accept' => 'application/json'],
+            ], $options));
+
+            $code = $response->getStatusCode();
+            $body = (string) $response->getBody();
+            $data = json_decode($body, true);
+
+            if ($code >= 400) {
+                $error = is_array($data)
+                    ? ($data['message'] ?? $data['error'] ?? ('HTTP ' . $code))
+                    : ('HTTP ' . $code);
+
+                return ['ok' => false, 'code' => $code, 'data' => is_array($data) ? $data : null, 'error' => $error];
+            }
+
+            if (!is_array($data)) {
+                return [
+                    'ok' => false,
+                    'code' => $code,
+                    'data' => null,
+                    'error' => 'Response bukan JSON (HTTP ' . $code . '). Gunakan Base URL host saja, contoh: http://gateway.billnesia.com',
+                ];
+            }
+
+            return ['ok' => true, 'code' => $code, 'data' => $data, 'error' => ''];
+        } catch (\Exception $e) {
+            return ['ok' => false, 'code' => 0, 'data' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Cek apakah sebuah konfigurasi WhatsApp sudah siap dipakai.
+     */
+    public static function isSettingConfigured($setting): bool
     {
         if (!$setting) {
             return false;
         }
 
-        if ($setting->wa_provider === 'gateway') {
-            return !empty($setting->wa_gateway_url);
+        if (($setting->wa_provider ?? 'api') === 'gateway') {
+            return self::normalizeBaseUrl($setting->wa_gateway_url ?? '') !== '';
         }
 
-        // Default: 'api' provider
         return !empty($setting->api_key) && !empty($setting->target_url);
     }
 
     /**
-     * Helper to get the best valid WhatsappSetting
+     * Ambil konfigurasi milik tenant TERTENTU tanpa fallback lintas tenant.
+     * Ini penting agar notifikasi pelanggan selalu memakai WhatsApp tenant-nya.
      */
-    private static function resolveSetting($adminId = null)
+    public static function resolveSetting(?int $adminId = null): ?WhatsappSetting
     {
-        // 1. Coba ambil berdasarkan admin_id pelanggan (jika ada)
-        if ($adminId) {
-            $setting = WhatsappSetting::withoutGlobalScopes()->where('admin_id', $adminId)->first();
-            if (self::isSettingConfigured($setting)) {
-                return $setting;
-            }
+        if (!$adminId) {
+            $adminId = self::tenantAdminId();
         }
 
-        // 2. Coba ambil berdasarkan tenant scope user yang sedang login
-        $setting = WhatsappSetting::first();
-        if (self::isSettingConfigured($setting)) {
-            return $setting;
+        if (!$adminId) {
+            return null;
         }
 
-        // 3. Fallback: Cari setting manapun di database yang sudah memiliki konfigurasi valid
-        $setting = WhatsappSetting::withoutGlobalScopes()
-            ->where(function ($q) {
-                $q->where(function ($sub) {
-                    $sub->where('wa_provider', 'gateway')
-                        ->whereNotNull('wa_gateway_url')
-                        ->where('wa_gateway_url', '!=', '');
-                })->orWhere(function ($sub) {
-                    $sub->where(function ($p) {
-                        $p->where('wa_provider', 'api')
-                          ->orWhereNull('wa_provider');
-                    })
-                    ->whereNotNull('api_key')
-                    ->where('api_key', '!=', '')
-                    ->whereNotNull('target_url')
-                    ->where('target_url', '!=', '');
-                });
-            })
+        return WhatsappSetting::withoutGlobalScopes()
+            ->where('admin_id', $adminId)
             ->first();
-
-        if (self::isSettingConfigured($setting)) {
-            return $setting;
-        }
-
-        // 4. Terakhir: kembalikan record WhatsappSetting manapun jika ada
-        return WhatsappSetting::withoutGlobalScopes()->first();
     }
 
+    /**
+     * Ambil (atau buat) konfigurasi WhatsApp milik tenant.
+     */
+    public static function settingFor(?int $adminId = null): WhatsappSetting
+    {
+        $adminId = $adminId ?: self::tenantAdminId();
+
+        $setting = WhatsappSetting::withoutGlobalScopes()->firstOrCreate(
+            ['admin_id' => $adminId],
+            [
+                'wa_provider' => 'gateway',
+                // Kolom lama masih NOT NULL, isi string kosong agar insert tetap valid.
+                'target_url' => '',
+                'api_key' => '',
+                'wa_gateway_url' => self::DEFAULT_GATEWAY_URL,
+                'wa_gateway_status' => 'disconnected',
+            ]
+        );
+
+        // Rapikan Base URL lama yang terlanjur berakhiran /server.js.
+        $currentUrl = (string) ($setting->wa_gateway_url ?? '');
+        $normalizedUrl = self::normalizeBaseUrl($currentUrl);
+
+        if ($currentUrl !== '' && $normalizedUrl !== $currentUrl) {
+            $setting->forceFill(['wa_gateway_url' => $normalizedUrl])->saveQuietly();
+        }
+
+        return $setting;
+    }
+
+    /**
+     * Kirim pesan WhatsApp memakai konfigurasi tenant pemilik $adminId.
+     *
+     * @return array{status: bool, message?: string, response?: string}
+     */
     public static function send($targetNumber, $message, $adminId = null)
     {
-        // 1. Ambil Pengaturan dari Database (Dukung fallback otomatis jika setting adminId belum terisi API Key)
+        $adminId = $adminId ?: self::tenantAdminId();
+
+        if (!$adminId) {
+            return ['status' => false, 'message' => 'Tenant pengirim WhatsApp tidak diketahui.'];
+        }
+
         $setting = self::resolveSetting($adminId);
 
-        if (!$setting) {
-            return ['status' => false, 'message' => 'Pengaturan WhatsApp belum dikonfigurasi.'];
-        }
-
         if (!self::isSettingConfigured($setting)) {
-            if ($setting->wa_provider === 'gateway' && empty($setting->wa_gateway_url)) {
-                return ['status' => false, 'message' => 'URL Gateway WhatsApp belum diisi pada pengaturan.'];
-            }
-            if (empty($setting->api_key)) {
-                return ['status' => false, 'message' => 'API Key WhatsApp belum diisi pada pengaturan.'];
-            }
-            if (empty($setting->target_url)) {
-                return ['status' => false, 'message' => 'Target URL API WhatsApp belum diisi pada pengaturan.'];
-            }
+            return [
+                'status' => false,
+                'message' => 'WhatsApp untuk tenant ini belum dikonfigurasi. Atur Base URL gateway terlebih dahulu.',
+            ];
         }
 
-        // 2. Format Nomor (Pastikan 628...)
-        // Hapus karakter non-digit (seperti +, -, space)
-        $targetNumber = preg_replace('/[^0-9]/', '', (string)$targetNumber);
+        // Format nomor tujuan (pastikan format 62...).
+        $targetNumber = preg_replace('/[^0-9]/', '', (string) $targetNumber);
 
         if (empty($targetNumber)) {
             return ['status' => false, 'message' => 'Nomor HP tujuan kosong atau tidak valid.'];
         }
 
-        if (substr($targetNumber, 0, 1) == '0') {
+        if (substr($targetNumber, 0, 1) === '0') {
             $targetNumber = '62' . substr($targetNumber, 1);
         }
 
-        // 3. Cek Provider: API atau Gateway
-        if ($setting->wa_provider === 'gateway') {
-            // KIRIM VIA SELF-HOSTED GATEWAY (BAILEYS)
-            $baseUrl = $setting->wa_gateway_url ?? 'http://localhost:3000';
-            $url = rtrim($baseUrl, '/') . '/send';
-            $data = [
-                'number' => $targetNumber,
-                'message' => $message,
-            ];
+        // --- Provider: SELF-HOSTED GATEWAY (Baileys multi-device) ---
+        if (($setting->wa_provider ?? 'api') === 'gateway') {
+            $baseUrl = self::gatewayUrl($setting);
+            $deviceId = self::sessionIdFor($adminId);
 
-            try {
-                $client = new \GuzzleHttp\Client();
-                $response = $client->post($url, [
-                    'json' => $data,
-                    'timeout' => 15,
-                    'http_errors' => false
-                ]);
+            // Kirim dengan beberapa nama field sekaligus agar kompatibel
+            // dengan gateway versi device (/send device_id+recipient) maupun
+            // gateway multi-session (/send session+number).
+            $result = self::gatewayJsonRequest('POST', $baseUrl . '/send', [
+                'json' => [
+                    'device_id' => $deviceId,
+                    'session' => $deviceId,
+                    'recipient' => $targetNumber,
+                    'nomor_penerima' => $targetNumber,
+                    'number' => $targetNumber,
+                    'message' => $message,
+                    'pesan' => $message,
+                ],
+            ], 25);
 
-                $body = $response->getBody()->getContents();
-                $result = json_decode($body, true);
-
-                if ($response->getStatusCode() == 200 && isset($result['status']) && $result['status']) {
-                    return ['status' => true, 'response' => $body];
-                } else {
-                    return ['status' => false, 'message' => 'Gateway Error: ' . ($result['message'] ?? 'Unknown error')];
-                }
-            } catch (\Exception $e) {
-                Log::error("WA Gateway Exception: " . $e->getMessage());
-                return ['status' => false, 'message' => 'Gateway Exception: ' . $e->getMessage()];
+            if ($result['ok'] && (!empty($result['data']['success']) || !empty($result['data']['status']))) {
+                return [
+                    'status' => true,
+                    'response' => json_encode($result['data']),
+                ];
             }
+
+            $error = $result['data']['error']
+                ?? $result['data']['message']
+                ?? $result['error'];
+
+            Log::error("WA Gateway send failed (tenant {$adminId}, device {$deviceId}): " . $error);
+
+            return ['status' => false, 'message' => 'Gateway Error: ' . $error];
         }
 
-        // --- KIRIM VIA API EXTERNAL (Provider Lama) ---
+        // --- Provider: API EXTERNAL (provider lama) ---
         $url = $setting->target_url;
+
         if (empty($url)) {
             return ['status' => false, 'message' => 'Target URL API WhatsApp belum diisi pada pengaturan.'];
         }
 
-        $apiKey = $setting->api_key;
-        $sender = $setting->sender_number;
-
         $data = [
-            'api_key' => $apiKey,
-            'nomor_pengirim' => $sender,
+            'api_key' => $setting->api_key,
+            'nomor_pengirim' => $setting->sender_number,
             'nomor_penerima' => $targetNumber,
             'pesan' => $message,
         ];
@@ -157,20 +277,280 @@ class WhatsappService
             $response = $client->post($url, [
                 'form_params' => $data,
                 'timeout' => 10,
-                'http_errors' => false
+                'http_errors' => false,
             ]);
 
             $body = $response->getBody()->getContents();
-            Log::info("WA API Response: " . $body);
+            Log::info("WA API Response (tenant {$adminId}): " . $body);
 
-            if ($response->getStatusCode() == 200) {
+            if ($response->getStatusCode() === 200) {
                 return ['status' => true, 'response' => $body];
-            } else {
-                return ['status' => false, 'message' => 'API Error (' . $response->getStatusCode() . '): ' . $body];
             }
+
+            return ['status' => false, 'message' => 'API Error (' . $response->getStatusCode() . '): ' . $body];
         } catch (\Exception $e) {
-            Log::error("WA API Exception: " . $e->getMessage());
+            Log::error("WA API Exception (tenant {$adminId}): " . $e->getMessage());
+
             return ['status' => false, 'message' => 'Exception: ' . $e->getMessage()];
         }
+    }
+
+    /**
+     * Ubah response mentah gateway menjadi bentuk yang dipakai UI.
+     * Gateway mengembalikan status: connected | pending | connecting |
+     * initializing | disconnected, plus phone_number dan qr (data URL).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function mapGatewaySession(array $data): array
+    {
+        $raw = strtolower((string) ($data['status'] ?? 'disconnected'));
+
+        $status = match ($raw) {
+            'connected', 'open' => 'connected',
+            'pending' => 'pending',
+            'initializing', 'connecting', 'qr' => 'connecting',
+            default => 'disconnected',
+        };
+
+        $mapped = [
+            'reachable' => true,
+            'status' => $status,
+            'raw_status' => $raw,
+        ];
+
+        $phone = $data['phone_number'] ?? $data['number'] ?? null;
+
+        if (!empty($phone)) {
+            $mapped['number'] = preg_replace('/[^0-9]/', '', (string) $phone);
+        }
+
+        if (!empty($data['qr'])) {
+            $mapped['qr'] = $data['qr'];
+        }
+
+        // Status pending tanpa gambar QR berarti QR belum siap; tampilkan
+        // state "menyiapkan" agar UI menunggu, bukan menampilkan tombol kosong.
+        if ($mapped['status'] === 'pending' && empty($mapped['qr'])) {
+            $mapped['status'] = 'connecting';
+        }
+
+        if (!empty($data['message'])) {
+            $mapped['message'] = $data['message'];
+        }
+
+        return $mapped;
+    }
+
+    /**
+     * Coba beberapa kandidat request sampai ada yang membalas JSON valid.
+     * Dipakai agar aplikasi kompatibel dengan dua gaya API gateway:
+     *   - /status/{device}, /qr/{device}, /disconnect/{device}
+     *   - /status?session=, /qr, /connect, /logout
+     *
+     * @param  array<int, array{method: string, url: string, options?: array, timeout?: int}>  $candidates
+     * @return array{ok: bool, code: int, data: array|null, error: string}
+     */
+    private static function firstGatewayOk(array $candidates): array
+    {
+        $last = ['ok' => false, 'code' => 0, 'data' => null, 'error' => 'Tidak ada endpoint gateway yang dapat dihubungi.'];
+
+        foreach ($candidates as $candidate) {
+            $last = self::gatewayJsonRequest(
+                $candidate['method'],
+                $candidate['url'],
+                $candidate['options'] ?? [],
+                $candidate['timeout'] ?? 8
+            );
+
+            if ($last['ok']) {
+                return $last;
+            }
+        }
+
+        return $last;
+    }
+
+    /**
+     * Pesan bantuan ketika gateway tidak bisa dibaca / endpoint tidak ada.
+     */
+    private static function gatewayErrorMessage(array $result, string $endpoint): string
+    {
+        if ($result['code'] === 0) {
+            return 'Tidak dapat terhubung ke gateway. Periksa Base URL dan pastikan server gateway aktif.';
+        }
+
+        if ($result['code'] === 404 || $result['data'] === null) {
+            return 'Endpoint ' . $endpoint . ' tidak ditemukan di gateway (HTTP ' . $result['code'] . '). '
+                . 'Isi Base URL hanya dengan host, contoh: http://gateway.billnesia.com';
+        }
+
+        return $result['error'] ?: ('HTTP ' . $result['code']);
+    }
+
+    /**
+     * Ambil status sesi WhatsApp tenant dari gateway.
+     * Jika sesi belum terhubung, gateway diminta menyiapkan QR sehingga QR
+     * muncul otomatis selama Base URL dapat dibaca.
+     *
+     * @return array<string, mixed>
+     */
+    public static function gatewayStatus(?WhatsappSetting $setting): array
+    {
+        if (!$setting) {
+            return [
+                'reachable' => false,
+                'status' => 'unconfigured',
+                'message' => 'Konfigurasi WhatsApp belum dibuat.',
+            ];
+        }
+
+        $baseUrl = self::normalizeBaseUrl($setting->wa_gateway_url ?? '');
+
+        if ($baseUrl === '') {
+            return [
+                'reachable' => false,
+                'status' => 'unconfigured',
+                'message' => 'Base URL gateway belum diisi.',
+            ];
+        }
+
+        $session = self::sessionIdFor($setting->admin_id);
+
+        // 1. Cek status sesi (dua gaya endpoint didukung).
+        $statusResult = self::firstGatewayOk([
+            ['method' => 'GET', 'url' => $baseUrl . '/status/' . rawurlencode($session), 'timeout' => 5],
+            ['method' => 'GET', 'url' => $baseUrl . '/status', 'options' => ['query' => ['session' => $session]], 'timeout' => 5],
+        ]);
+
+        if (!$statusResult['ok']) {
+            Log::warning("WA Gateway status unreachable ({$baseUrl}): " . $statusResult['error']);
+
+            return [
+                'reachable' => false,
+                'status' => 'offline',
+                'session' => $session,
+                'base_url' => $baseUrl,
+                'message' => 'Base URL tidak dapat dibaca: ' . self::gatewayErrorMessage($statusResult, '/status'),
+            ];
+        }
+
+        $mapped = self::mapGatewaySession($statusResult['data'] ?? []);
+
+        // 2. Sudah terhubung? Tidak perlu membuat QR.
+        if ($mapped['status'] === 'connected') {
+            return array_merge($mapped, [
+                'session' => $session,
+                'base_url' => $baseUrl,
+            ]);
+        }
+
+        // 3. Belum terhubung: minta gateway menyiapkan sesi + QR.
+        $qrResult = self::firstGatewayOk([
+            ['method' => 'GET', 'url' => $baseUrl . '/qr/' . rawurlencode($session), 'timeout' => 8],
+            ['method' => 'POST', 'url' => $baseUrl . '/qr', 'options' => ['json' => ['session' => $session]], 'timeout' => 8],
+            ['method' => 'POST', 'url' => $baseUrl . '/connect', 'options' => ['json' => ['session' => $session]], 'timeout' => 8],
+        ]);
+
+        if ($qrResult['ok']) {
+            $mapped = self::mapGatewaySession($qrResult['data'] ?? []);
+        } else {
+            // Status tetap bisa dibaca walau QR gagal dibuat; pertahankan status.
+            $mapped['reachable'] = true;
+            $mapped['message'] = $mapped['message']
+                ?? ('QR belum dapat dibuat: ' . self::gatewayErrorMessage($qrResult, '/qr'));
+        }
+
+        return array_merge($mapped, [
+            'session' => $session,
+            'base_url' => $baseUrl,
+        ]);
+    }
+
+    /**
+     * Minta gateway memulai sesi tenant (memunculkan QR untuk scan).
+     * Memakai endpoint /qr/{session} milik gateway.
+     *
+     * @return array<string, mixed>
+     */
+    public static function gatewayConnect(?WhatsappSetting $setting): array
+    {
+        if (!$setting) {
+            return ['reachable' => false, 'status' => 'unconfigured', 'message' => 'Konfigurasi WhatsApp belum dibuat.'];
+        }
+
+        $baseUrl = self::normalizeBaseUrl($setting->wa_gateway_url ?? '');
+
+        if ($baseUrl === '') {
+            return ['reachable' => false, 'status' => 'unconfigured', 'message' => 'Base URL gateway belum diisi.'];
+        }
+
+        $session = self::sessionIdFor($setting->admin_id);
+
+        $result = self::firstGatewayOk([
+            ['method' => 'GET', 'url' => $baseUrl . '/qr/' . rawurlencode($session), 'timeout' => 8],
+            ['method' => 'POST', 'url' => $baseUrl . '/qr', 'options' => ['json' => ['session' => $session]], 'timeout' => 8],
+            ['method' => 'POST', 'url' => $baseUrl . '/connect', 'options' => ['json' => ['session' => $session]], 'timeout' => 8],
+        ]);
+
+        if (!$result['ok']) {
+            return [
+                'reachable' => false,
+                'status' => 'offline',
+                'session' => $session,
+                'base_url' => $baseUrl,
+                'message' => 'Gagal meminta sesi ke gateway: ' . self::gatewayErrorMessage($result, '/qr'),
+            ];
+        }
+
+        return array_merge(self::mapGatewaySession($result['data'] ?? []), [
+            'session' => $session,
+            'base_url' => $baseUrl,
+        ]);
+    }
+
+    /**
+     * Putuskan sesi WhatsApp tenant.
+     * Memakai endpoint /disconnect/{session} milik gateway.
+     *
+     * @return array<string, mixed>
+     */
+    public static function gatewayLogout(?WhatsappSetting $setting): array
+    {
+        if (!$setting) {
+            return ['reachable' => false, 'status' => 'unconfigured', 'message' => 'Konfigurasi WhatsApp belum dibuat.'];
+        }
+
+        $baseUrl = self::normalizeBaseUrl($setting->wa_gateway_url ?? '');
+
+        if ($baseUrl === '') {
+            return ['reachable' => false, 'status' => 'unconfigured', 'message' => 'Base URL gateway belum diisi.'];
+        }
+
+        $session = self::sessionIdFor($setting->admin_id);
+
+        $result = self::firstGatewayOk([
+            ['method' => 'POST', 'url' => $baseUrl . '/disconnect/' . rawurlencode($session), 'timeout' => 15],
+            ['method' => 'POST', 'url' => $baseUrl . '/logout', 'options' => ['json' => ['session' => $session]], 'timeout' => 15],
+        ]);
+
+        if (!$result['ok']) {
+            return [
+                'reachable' => false,
+                'status' => 'offline',
+                'session' => $session,
+                'base_url' => $baseUrl,
+                'message' => 'Gagal memutus sesi di gateway: ' . self::gatewayErrorMessage($result, '/disconnect'),
+            ];
+        }
+
+        return [
+            'reachable' => true,
+            'status' => 'disconnected',
+            'session' => $session,
+            'base_url' => $baseUrl,
+            'message' => $result['data']['message'] ?? 'Sesi WhatsApp diputuskan.',
+        ];
     }
 }

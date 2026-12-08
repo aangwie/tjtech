@@ -2,9 +2,9 @@
     "name": "whatsapp-gateway",
     "version": "1.0.0",
     "description": "WhatsApp Gateway using Baileys",
-    "main": "index.js",
+    "main": "server.js",
     "scripts": {
-        "start": "node index.js"
+        "start": "node server.js"
     },
     "dependencies": {
         "@whiskeysockets/baileys": "^6.6.0",

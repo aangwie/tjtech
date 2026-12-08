@@ -109,14 +109,21 @@
                             <template x-if="waProvider === 'gateway'">
                                 <div class="space-y-4" x-data="whatsappGateway()">
                                     <div>
-                                        <label class="block text-sm font-bold text-slate-900 mb-1">Gateway URL
-                                            (Local)</label>
-                                        <input type="url" name="wa_gateway_url"
+                                        <label class="block text-sm font-bold text-slate-900 mb-1">Base URL</label>
+                                        <input type="url" id="waGatewayUrl" name="wa_gateway_url"
                                             class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-emerald-600 sm:text-sm sm:leading-6"
-                                            placeholder="http://localhost:3000"
-                                            value="{{ optional($setting)->wa_gateway_url ?? 'http://localhost:3000' }}">
-                                        <p class="mt-1 text-[10px] text-slate-500">Gunakan localhost:3000 jika gateway di
-                                            server yang sama.</p>
+                                            placeholder="http://gateway.billnesia.com"
+                                            value="{{ optional($setting)->wa_gateway_url ?: 'http://gateway.billnesia.com' }}">
+                                        <p class="mt-1 text-[10px] text-slate-500">
+                                            Isi dengan host gateway saja, contoh:
+                                            <span class="font-mono">http://gateway.billnesia.com</span>
+                                            (tanpa <span class="font-mono">/server.js</span>).
+                                            Klik <b>Simpan Konfigurasi</b> setelah mengubah Base URL, lalu QR akan tampil
+                                            otomatis jika Base URL dapat dibaca.
+                                        </p>
+                                        <p class="mt-1 text-[10px] text-slate-400">
+                                            Sesi gateway Anda: <span class="font-mono font-bold">{{ $gatewaySession }}</span>
+                                        </p>
                                     </div>
 
                                     <!-- Gateway Connection Panel -->
@@ -126,51 +133,92 @@
                                                 Gateway</span>
                                             <span
                                                 class="flex items-center gap-1.5 text-[10px] font-black text-white bg-white/20 px-2 py-0.5 rounded-full">
-                                                <span class="h-2 w-2 rounded-full" :class="{
-                                                            'bg-white': status === 'connected',
-                                                            'bg-amber-300': status === 'connecting',
-                                                            'bg-red-300': status === 'disconnected'
-                                                        }"></span>
-                                                <span x-text="status.toUpperCase()"></span>
+                                                <span class="h-2 w-2 rounded-full" :class="statusDotClass()"></span>
+                                                <span x-text="statusLabel()"></span>
                                             </span>
                                         </div>
                                         <div class="p-4 flex flex-col items-center">
-                                            <!-- QR Code Display -->
-                                            <template x-if="status === 'connecting' && qr">
-                                                <div
-                                                    class="mb-4 bg-white p-3 rounded-xl shadow-inner border border-emerald-100 animate-fade-in text-center">
-                                                    <p
-                                                        class="text-[10px] font-bold text-emerald-600 mb-2 uppercase italic tracking-widest">
-                                                        Pindai QR untuk Menghubungkan</p>
-                                                    <img :src="qr" class="w-48 h-48 mx-auto" />
-                                                </div>
-                                            </template>
 
-                                            <template x-if="status === 'connecting' && !qr">
-                                                <div class="py-12 text-center">
-                                                    <i class="fas fa-qrcode fa-3x text-emerald-200 mb-2"></i>
-                                                    <p class="text-xs text-emerald-600 font-bold">Menghubungkan ke
-                                                        Gateway...</p>
-                                                </div>
-                                            </template>
-
-                                            <template x-if="status === 'connected'">
+                                            <!-- Base URL tidak dapat dibaca -->
+                                            <div x-show="!reachable" x-cloak
+                                                class="w-full text-center bg-white rounded-xl border border-red-200 shadow-sm p-5">
                                                 <div
-                                                    class="py-8 text-center bg-white w-full rounded-xl border border-emerald-100 shadow-sm">
-                                                    <div
-                                                        class="h-16 w-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                                                        <i class="fas fa-check-circle text-emerald-500 text-3xl"></i>
-                                                    </div>
-                                                    <p class="text-sm font-bold text-slate-700">Terhubung ke WhatsApp</p>
-                                                    <p class="text-xs font-medium text-emerald-600 mt-1" x-show="number">
-                                                        <i class="fab fa-whatsapp mr-1"></i> <span x-text="number"></span>
-                                                    </p>
-                                                    <button type="button" @click="logout()"
-                                                        class="mt-4 text-[10px] font-bold text-red-500 hover:text-red-700 underline uppercase tracking-widest">
-                                                        <i class="fas fa-sign-out-alt mr-1"></i> Putuskan Koneksi
+                                                    class="h-14 w-14 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <i class="fas fa-plug-circle-xmark text-red-500 text-2xl"></i>
+                                                </div>
+                                                <p class="text-sm font-bold text-slate-700">Base URL tidak dapat dibaca</p>
+                                                <p class="text-[11px] text-red-600 mt-1 break-words"
+                                                    x-text="message || 'Pastikan gateway aktif dan Base URL benar.'"></p>
+                                                <div class="flex items-center justify-center gap-2 mt-4">
+                                                    <button type="button" @click="connect()"
+                                                        class="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500">
+                                                        <i class="fas fa-plug mr-1"></i> Coba Hubungkan
+                                                    </button>
+                                                    <button type="button" @click="fetchStatus()"
+                                                        class="inline-flex items-center rounded-lg bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200">
+                                                        <i class="fas fa-rotate mr-1"></i> Muat Ulang
                                                     </button>
                                                 </div>
-                                            </template>
+                                            </div>
+
+                                            <!-- QR Code Display (tampil jika Base URL terbaca & QR tersedia) -->
+                                            <div x-show="reachable && qr" x-cloak
+                                                class="mb-4 bg-white p-3 rounded-xl shadow-inner border border-emerald-100 animate-fade-in text-center">
+                                                <p
+                                                    class="text-[10px] font-bold text-emerald-600 mb-2 uppercase italic tracking-widest">
+                                                    Pindai QR untuk Menghubungkan WhatsApp</p>
+                                                <img :src="qr" class="w-48 h-48 mx-auto" alt="QR WhatsApp" />
+                                                <p class="text-[10px] text-slate-500 mt-2">
+                                                    Sesi: <span class="font-mono font-bold" x-text="session"></span>
+                                                </p>
+                                            </div>
+
+                                            <!-- Menunggu QR -->
+                                            <div x-show="reachable && !qr && status === 'connecting'" x-cloak
+                                                class="py-12 text-center">
+                                                <i class="fas fa-qrcode fa-3x text-emerald-200 mb-2 animate-pulse"></i>
+                                                <p class="text-xs text-emerald-600 font-bold">Menyiapkan sesi WhatsApp...
+                                                </p>
+                                                <p class="text-[10px] text-slate-400 mt-1">QR akan muncul otomatis dalam
+                                                    beberapa detik.</p>
+                                            </div>
+
+                                            <!-- Terhubung -->
+                                            <div x-show="reachable && status === 'connected'" x-cloak
+                                                class="py-8 text-center bg-white w-full rounded-xl border border-emerald-100 shadow-sm">
+                                                <div
+                                                    class="h-16 w-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <i class="fas fa-check-circle text-emerald-500 text-3xl"></i>
+                                                </div>
+                                                <p class="text-sm font-bold text-slate-700">Terhubung ke WhatsApp</p>
+                                                <p class="text-xs font-medium text-emerald-600 mt-1" x-show="number">
+                                                    <i class="fab fa-whatsapp mr-1"></i> <span x-text="number"></span>
+                                                </p>
+                                                <p class="text-[10px] text-slate-400 mt-1">
+                                                    Sesi: <span class="font-mono" x-text="session"></span>
+                                                </p>
+                                                <button type="button" @click="logout()"
+                                                    class="mt-4 text-[10px] font-bold text-red-500 hover:text-red-700 underline uppercase tracking-widest">
+                                                    <i class="fas fa-sign-out-alt mr-1"></i> Putuskan Koneksi
+                                                </button>
+                                            </div>
+
+                                            <!-- Terputus / belum terhubung -->
+                                            <div x-show="reachable && status !== 'connecting' && status !== 'connected' && !qr"
+                                                x-cloak
+                                                class="py-8 text-center bg-white w-full rounded-xl border border-slate-200 shadow-sm">
+                                                <div
+                                                    class="h-16 w-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <i class="fab fa-whatsapp text-slate-400 text-3xl"></i>
+                                                </div>
+                                                <p class="text-sm font-bold text-slate-700">Belum terhubung</p>
+                                                <p class="text-[11px] text-slate-500 mt-1">Klik tombol di bawah untuk
+                                                    menampilkan QR.</p>
+                                                <button type="button" @click="connect()"
+                                                    class="mt-4 inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500">
+                                                    <i class="fas fa-qrcode mr-2"></i> Tampilkan QR
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -974,57 +1022,129 @@
         }
     </style>
     <script>
-            function whatsappGateway()               {
-                    return {
-                        status: 'disconnected',
-                        number: null,
-                        qr: null,
-                        polling: null,
+            function whatsappGateway() {
+                return {
+                    status: 'connecting',
+                    reachable: false,
+                    number: null,
+                    qr: null,
+                    message: '',
+                    session: @json($gatewaySession ?? null),
+                    polling: null,
+                    loading: false,
 
-                        init() {
-                            this.fetchStatus();
-                            this.polling = setInterval(() => this.fetchStatus(), 5000);
-                        },
+                    init() {
+                        this.fetchStatus();
+                        this.polling = setInterval(() => this.fetchStatus(), 5000);
+                    },
 
-                        fetchStatus() {
-                            fetch('{{ route('whatsapp.gateway.status') }}')
-                                .then(res => res.json())
-                                .then(data => {
-                                    this.status = data.status;
-                                    this.qr = data.qr;
-                                    this.number = data.number;
-                                })
-                                .catch(err => {
-                                    this.status = 'disconnected';
-                                    this.qr = null;
-                                    this.number = null;
-                                });
-                        },
+                    statusLabel() {
+                        if (!this.reachable) return 'OFFLINE';
+                        if (this.status === 'connected') return 'CONNECTED';
+                        if (this.status === 'connecting') return 'MENYIAPKAN';
+                        return (this.status || 'DISCONNECTED').toUpperCase();
+                    },
 
-                        logout() {
-                            if (!confirm('Apakah Anda yakin ingin memutuskan koneksi WhatsApp?')) return;
+                    statusDotClass() {
+                        if (!this.reachable) return 'bg-red-400';
+                        if (this.status === 'connected') return 'bg-white';
+                        if (this.status === 'connecting') return 'bg-amber-300';
+                        return 'bg-red-300';
+                    },
 
-                            fetch('{{ route('whatsapp.gateway.logout') }}', {
+                    applyStatus(data) {
+                        this.reachable = !!data.reachable;
+
+                        // Endpoint /status mengembalikan status berupa string,
+                        // sedangkan /logout mengembalikan boolean + field connection.
+                        const statusValue = typeof data.status === 'string' ? data.status : null;
+                        this.status = statusValue
+                            || data.connection
+                            || (this.reachable ? 'disconnected' : 'offline');
+
+                        this.qr = data.qr || null;
+                        this.number = data.number || null;
+                        this.message = data.message || '';
+                        if (data.session) this.session = data.session;
+                    },
+
+                    fetchStatus() {
+                        // Cegah request menumpuk jika gateway lambat/timeout.
+                        if (this.loading) return;
+                        this.loading = true;
+
+                        fetch('{{ route('whatsapp.gateway.status') }}', {
+                                headers: { 'Accept': 'application/json' }
+                            })
+                            .then(res => res.json())
+                            .then(data => this.applyStatus(data))
+                            .catch(() => {
+                                this.reachable = false;
+                                this.status = 'offline';
+                                this.qr = null;
+                                this.number = null;
+                                this.message = 'Base URL tidak dapat dibaca. Periksa koneksi gateway.';
+                            })
+                            .finally(() => {
+                                this.loading = false;
+                            });
+                    },
+
+                    connect() {
+                        fetch('{{ route('whatsapp.gateway.connect') }}', {
                                 method: 'POST',
                                 headers: {
                                     'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                                    'Content-Type': 'application/json'
-                                }
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json'
+                                },
+                                body: JSON.stringify({ session: this.session })
                             })
                             .then(res => res.json())
                             .then(data => {
-                                if (data.status) {
-                                    this.fetchStatus();
-                                    Swal.fire('Berhasil', 'WhatsApp telah diputus.', 'success');
-                                }
+                                this.applyStatus(data);
+                                // Beri waktu gateway membuat QR, lalu cek ulang.
+                                setTimeout(() => this.fetchStatus(), 1500);
+                            })
+                            .catch(() => {
+                                this.reachable = false;
+                                this.status = 'offline';
+                                this.message = 'Gagal menghubungi Base URL gateway.';
                             });
-                        },
+                    },
 
-                        destroy() {
-                            if (this.polling) clearInterval(this.polling);
-                        }
+                    logout() {
+                        if (!confirm('Apakah Anda yakin ingin memutuskan koneksi WhatsApp?')) return;
+
+                        fetch('{{ route('whatsapp.gateway.logout') }}', {
+                                method: 'POST',
+                                headers: {
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json'
+                                },
+                                body: JSON.stringify({ session: this.session })
+                            })
+                            .then(res => res.json())
+                            .then(data => {
+                                this.applyStatus(data);
+                                if (data.status) {
+                                    setTimeout(() => this.fetchStatus(), 1500);
+                                    Swal.fire('Berhasil', 'Sesi WhatsApp telah diputus.', 'success');
+                                } else if (data.message) {
+                                    Swal.fire('Gagal', data.message, 'error');
+                                }
+                            })
+                            .catch(() => {
+                                Swal.fire('Gagal', 'Tidak dapat menghubungi gateway.', 'error');
+                            });
+                    },
+
+                    destroy() {
+                        if (this.polling) clearInterval(this.polling);
                     }
                 }
+            }
             </script>
             <style>
                 @keyframes fadeIn {

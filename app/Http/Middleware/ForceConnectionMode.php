@@ -15,8 +15,14 @@ class ForceConnectionMode
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // Don't redirect for command line, webhooks, or ajax
-        if (app()->runningInConsole() || $request->ajax() || $request->is('payment/webhook*')) {
+        // Don't redirect for command line, webhooks, ajax, or non-GET requests.
+        // Redirecting a POST would drop its body + CSRF token and cause 419/405.
+        if (
+            app()->runningInConsole()
+            || $request->ajax()
+            || $request->is('payment/webhook*')
+            || !$request->isMethodSafe()
+        ) {
             return $next($request);
         }
 
