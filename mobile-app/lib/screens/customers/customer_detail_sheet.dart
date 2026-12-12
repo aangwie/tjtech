@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/api_client.dart';
 import '../../data/app_scope.dart';
 import '../../models/customer.dart';
 import '../../utils/formatters.dart';
@@ -267,10 +268,15 @@ class _CustomerDetailSheet extends StatelessWidget {
     if (confirm != true || !context.mounted) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    store.deleteCustomer(customer.id);
-    navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('${customer.name} telah dihapus.')),
-    );
+
+    try {
+      await store.deleteCustomer(customer.id);
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(content: Text('${customer.name} telah dihapus.')),
+      );
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 }

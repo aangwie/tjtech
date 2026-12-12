@@ -10,7 +10,9 @@ return new class extends Migration {
     {
         // 1. Modify Role Enum in Users Table
         // We use raw SQL because we are adding a value to an ENUM
-        DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('superadmin', 'admin', 'operator') NOT NULL DEFAULT 'operator'");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('superadmin', 'admin', 'operator') NOT NULL DEFAULT 'operator'");
+        }
 
         Schema::table('users', function (Blueprint $table) {
             if (!Schema::hasColumn('users', 'parent_id')) {
@@ -34,7 +36,9 @@ return new class extends Migration {
         // Revert Role Enum
         // Warning: This will fail if there are 'superadmin' users.
         // For now we assume rollback is done before data population or handled manually.
-        DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('admin', 'operator') NOT NULL DEFAULT 'operator'");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE users MODIFY COLUMN role ENUM('admin', 'operator') NOT NULL DEFAULT 'operator'");
+        }
 
         Schema::table('users', function (Blueprint $table) {
             // Drop foreign key first using array syntax to guess index name

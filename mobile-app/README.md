@@ -4,7 +4,8 @@ Aplikasi Android TJTech untuk memantau operasional layanan internet dari
 genggaman. Dibangun dengan **Flutter** dan **Material 3**, memakai aksen
 **putih, emerald, dan rose** di atas netral **zinc**.
 
-Versi saat ini: **26.12.1** (build 261201).
+Versi saat ini: **26.12.2** (build 261202). Aplikasi terhubung ke backend
+Laravel di **`https://pay.mufind.net`**.
 
 ## Fitur
 
@@ -14,13 +15,31 @@ Aplikasi hanya menampilkan tiga menu utama:
    pelanggan aktif, tagihan belum dibayar, tingkat pembayaran, tagihan
    terbaru, dan pelanggan terbaru.
 2. **Manajemen Pelanggan** — pencarian, filter status, detail pelanggan,
-   tambah, ubah, dan hapus data pelanggan (tersimpan lokal selama sesi).
+   tambah, ubah, dan hapus data pelanggan.
 3. **Tagihan** — ringkasan tagihan, filter status, daftar tagihan per bulan,
    detail tagihan, serta aksi *Tandai Lunas* / *Batalkan Pembayaran*.
 
-Data yang tampil adalah data contoh (demo) yang dibangkitkan otomatis, sehingga
-aplikasi bisa langsung dicoba tanpa backend. Struktur data sudah disiapkan agar
-mudah dihubungkan ke API Laravel TJTech.
+Semua perubahan dikirim ke server melalui API mobile TJTech:
+
+| Metode | Endpoint | Keterangan |
+| --- | --- | --- |
+| `POST` | `/api/login` | Masuk dan memperoleh token (berlaku 30 hari) |
+| `GET` | `/api/me` | Profil pengguna untuk sesi aktif |
+| `POST` | `/api/logout` | Mengakhiri sesi |
+| `GET` | `/api/customers` | Daftar pelanggan (`search`, `status`) |
+| `POST` | `/api/customers` | Tambah pelanggan |
+| `PUT` | `/api/customers/{id}` | Ubah pelanggan |
+| `DELETE` | `/api/customers/{id}` | Hapus pelanggan |
+| `GET` | `/api/invoices` | Daftar tagihan (`status`, `month`, `year`) |
+| `PATCH` | `/api/invoices/{id}/paid` | Tandai lunas / batalkan pembayaran |
+
+Token dikirim melalui header `Authorization: Bearer <token>`. Endpoint
+terlindungi otomatis memfilter data sesuai tenant pemilik akun (admin,
+operator, atau superadmin), sama seperti aplikasi web.
+
+Jika server belum dapat dijangkau, halaman masuk menyediakan tombol
+**Coba mode demo** yang menampilkan data contoh lokal tanpa mengubah data
+server.
 
 ## Tema
 
@@ -38,15 +57,18 @@ bersudut lembut, dan `NavigationBar` / `NavigationRail` adaptif.
 
 ```
 lib/
-├── app.dart                     # MaterialApp + penyedia state
+├── app.dart                     # MaterialApp, auth gate, splash
 ├── main.dart                    # Inisialisasi locale & runApp
 ├── core/app_info.dart           # Nama, versi, tagline
 ├── data/
-│   ├── app_store.dart           # State & operasi CRUD (ChangeNotifier)
+│   ├── api_client.dart          # Klien HTTP API mobile
+│   ├── app_store.dart           # State, sesi, operasi CRUD
 │   ├── app_scope.dart           # InheritedNotifier untuk akses state
-│   └── demo_data.dart           # Data contoh pelanggan & tagihan
-├── models/                      # Customer, Invoice
+│   ├── demo_data.dart           # Data contoh untuk mode demo
+│   └── token_store.dart         # Penyimpanan token di perangkat
+├── models/                      # AppUser, Customer, Invoice
 ├── screens/
+│   ├── auth/login_screen.dart   # Halaman masuk & mode demo
 │   ├── home_shell.dart          # Navigasi 3 menu
 │   ├── dashboard/
 │   ├── customers/
@@ -64,7 +86,8 @@ flutter pub get
 flutter run
 ```
 
-Prasyarat: Flutter 3.50+, Android SDK, dan JDK 17/21.
+Prasyarat: Flutter 3.50+, Android SDK, dan JDK 17/21. Untuk masuk ke data
+asli, gunakan akun TJTech yang emailnya sudah diverifikasi.
 
 ## Build APK
 
@@ -82,23 +105,36 @@ build/app/outputs/flutter-apk/app-arm64-v8a-release.apk     # Android 64-bit (v8
 build/app/outputs/flutter-apk/app-x86_64-release.apk        # Emulator x86_64
 ```
 
-Pada rilis **26.12.1**, ketiga APK tersebut diunggah ke halaman *Releases*
+Pada rilis **26.12.2**, ketiga APK tersebut diunggah ke halaman *Releases*
 GitHub dengan nama:
 
-- `TJTech-26.12.1-armeabi-v7a.apk`
-- `TJTech-26.12.1-arm64-v8a.apk`
-- `TJTech-26.12.1-x86_64.apk`
+- `TJTech-26.12.2-armeabi-v7a.apk`
+- `TJTech-26.12.2-arm64-v8a.apk`
+- `TJTech-26.12.2-x86_64.apk`
 
 > APK rilis ini ditandatangani dengan debug key bawaan Flutter dan ditujukan
 > untuk pengujian/internal. Untuk publikasi ke Play Store, buat keystore
 > rilis sendiri lalu sesuaikan `android/app/build.gradle.kts`.
 
-## Integrasi API (rencana)
+## Backend
 
-`AppStore` adalah satu-satunya sumber data untuk seluruh layar. Untuk memakai
-data asli, cukup ganti isi `AppStore` dengan pemanggilan HTTP ke Laravel
-(misalnya `GET /api/customers` dan `GET /api/invoices`) lalu panggil
-`notifyListeners()` setelah data diterima. Tampilan tidak perlu diubah.
+API mobile berada di repository Laravel yang sama:
+
+- `routes/api.php`
+- `app/Http/Controllers/Api/*`
+- `app/Http/Middleware/AuthenticateApiToken.php`
+- `app/Support/ApiToken.php`
+
+Agar aplikasi dapat memakai data asli, kode backend versi ini harus sudah
+terpasang di server `pay.mufind.net` (tidak ada perubahan skema database
+tambahan; token API bersifat stateless dan memakai `APP_KEY` yang sudah ada).
+Setelah terpasang, jalankan:
+
+```bash
+php artisan route:clear
+php artisan config:clear
+php artisan optimize:clear
+```
 
 ## Pengujian
 
@@ -106,5 +142,6 @@ data asli, cukup ganti isi `AppStore` dengan pemanggilan HTTP ke Laravel
 flutter test
 ```
 
-Tes mencakup tampilan tiga menu, navigasi antar-layar, pembukaan detail
-pelanggan/tagihan, dan form tambah pelanggan pada ukuran layar ponsel.
+Tes mencakup halaman masuk, validasi form, mode demo, tampilan tiga menu,
+navigasi antar-layar, pembukaan detail pelanggan/tagihan, form tambah
+pelanggan, serta pemetaan respons API.

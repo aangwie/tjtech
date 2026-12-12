@@ -48,20 +48,140 @@ class DashboardScreen extends StatelessWidget {
         ),
         actions: [
           IconButton(
-            onPressed: () => _showAbout(context),
-            tooltip: 'Tentang aplikasi',
-            icon: const Icon(Icons.info_outline_rounded, size: 22),
+            onPressed: () => _refresh(context, store),
+            tooltip: 'Muat ulang data',
+            icon: const Icon(Icons.refresh_rounded, size: 22),
           ),
-          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'Akun',
+            onSelected: (value) {
+              if (value == 'refresh') {
+                _refresh(context, store);
+              } else if (value == 'about') {
+                _showAbout(context);
+              } else if (value == 'logout') {
+                _confirmLogout(context);
+              }
+            },
+            itemBuilder: (context) {
+              final user = store.user;
+              return [
+                PopupMenuItem<String>(
+                  enabled: false,
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 17,
+                        backgroundColor: scheme.primaryContainer,
+                        child: Text(
+                          user?.initials ?? 'TJ',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              user?.name ?? 'Pengguna',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              store.isDemo
+                                  ? 'Mode demo'
+                                  : '${user?.roleLabel ?? ''} • ${user?.company ?? AppInfo.company}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem<String>(
+                  value: 'refresh',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    leading: Icon(Icons.sync_rounded, size: 20),
+                    title: Text('Muat ulang', style: TextStyle(fontSize: 13)),
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'about',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    leading: Icon(Icons.info_outline_rounded, size: 20),
+                    title: Text(
+                      'Tentang aplikasi',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'logout',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    leading: Icon(
+                      Icons.logout_rounded,
+                      size: 20,
+                      color: scheme.error,
+                    ),
+                    title: Text(
+                      'Keluar',
+                      style: TextStyle(fontSize: 13, color: scheme.error),
+                    ),
+                  ),
+                ),
+              ];
+            },
+            child: Padding(
+              padding: const EdgeInsets.only(right: 14, left: 4),
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: scheme.primaryContainer,
+                child: Text(
+                  store.user?.initials ?? 'TJ',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () =>
-            Future<void>.delayed(const Duration(milliseconds: 600)),
+        onRefresh: store.refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
+            if (store.error != null) ...[
+              _SyncErrorBanner(
+                message: store.error!,
+                onRetry: () => _refresh(context, store),
+                onDismiss: store.clearError,
+              ),
+              const SizedBox(height: 16),
+            ],
             _RevenueHero(store: store),
             const SizedBox(height: 16),
             _StatsGrid(store: store, onOpenInvoices: onOpenInvoices),
@@ -104,7 +224,8 @@ class DashboardScreen extends StatelessWidget {
             const SizedBox(height: 18),
             Center(
               child: Text(
-                '${AppInfo.name} • v${AppInfo.version}',
+                '${AppInfo.name} • v${AppInfo.version} • '
+                '${store.isDemo ? 'Mode Demo' : 'Server'}',
                 style: TextStyle(
                   fontSize: 10.5,
                   color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
@@ -199,6 +320,121 @@ class DashboardScreen extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Future<void> _refresh(BuildContext context, AppStore store) async {
+    await store.refresh();
+    if (!context.mounted) return;
+
+    final error = store.error;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error ?? 'Data berhasil dimuat ulang.')),
+    );
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final store = AppScope.of(context);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: const Text('Keluar dari aplikasi?'),
+          content: Text(
+            store.isDemo
+                ? 'Mode demo akan ditutup dan Anda kembali ke halaman masuk.'
+                : 'Anda perlu masuk kembali untuk mengakses data TJTech.',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: const Text('Keluar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm == true) {
+      await store.logout();
+    }
+  }
+}
+
+class _SyncErrorBanner extends StatelessWidget {
+  const _SyncErrorBanner({
+    required this.message,
+    required this.onRetry,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 18, color: scheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: onDismiss,
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Tutup pesan',
+                icon: Icon(Icons.close_rounded, size: 16, color: scheme.error),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Coba lagi'),
+              style: TextButton.styleFrom(
+                foregroundColor: scheme.error,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

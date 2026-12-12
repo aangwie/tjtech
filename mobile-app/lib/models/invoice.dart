@@ -13,6 +13,27 @@ class Invoice {
     this.paidAt,
   });
 
+  factory Invoice.fromJson(Map<String, dynamic> json) {
+    final price = (json['price'] as num?)?.toInt() ?? 0;
+    final paidAmount = (json['paid_amount'] as num?)?.toInt() ?? 0;
+    final status = json['status'] == 'paid'
+        ? InvoiceStatus.paid
+        : InvoiceStatus.unpaid;
+
+    return Invoice(
+      id: '${json['id'] ?? ''}',
+      customerId: '${json['customer_id'] ?? ''}',
+      customerName: (json['customer_name'] as String?)?.trim() ?? '',
+      dueDate: DateTime.tryParse('${json['due_date'] ?? ''}') ?? DateTime.now(),
+      price: price,
+      status: status,
+      paidAmount: status == InvoiceStatus.paid && paidAmount <= 0
+          ? price
+          : paidAmount,
+      paidAt: DateTime.tryParse('${json['paid_at'] ?? ''}'),
+    );
+  }
+
   final String id;
   final String customerId;
   final String customerName;

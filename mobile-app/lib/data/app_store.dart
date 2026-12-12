@@ -1,23 +1,54 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
+import '../models/app_user.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
 import '../utils/formatters.dart';
+import 'api_client.dart';
 import 'demo_data.dart';
+import 'token_store.dart';
 
 /// Sumber data tunggal untuk seluruh layar.
+///
+/// Dua mode didukung:
+/// - **Server**: seluruh data dibaca dan ditulis ke API TJTech.
+/// - **Demo**: data contoh lokal, berguna saat server belum dapat dijangkau.
 class AppStore extends ChangeNotifier {
-  AppStore({DateTime? now}) : _now = now ?? DateTime.now() {
-    final seed = DemoData.build(now: _now);
-    _customers = List.of(seed.customers);
-    _invoices = List.of(seed.invoices);
-  }
+  AppStore({ApiClient? api, TokenStore? tokens, DateTime? now})
+    : _api = api ?? ApiClient(),
+      _tokens = tokens ?? TokenStore(),
+      _now = now ?? DateTime.now();
 
+  final ApiClient _api;
+  final TokenStore _tokens;
   final DateTime _now;
-  late List<Customer> _customers;
-  late List<Invoice> _invoices;
+  final Random _random = Random.secure();
+
+  List<Customer> _customers = const [];
+  List<Invoice> _invoices = const [];
+
+  AppUser? _user;
+  String? _token;
+  bool _demo = false;
+  bool _restoring = true;
+  bool _busy = false;
+  bool _loaded = false;
+  String? _error;
 
   DateTime get now => _now;
+
+  AppUser? get user => _user;
+  String? get token => _token;
+  bool get isDemo => _demo;
+  bool get isRestoring => _restoring;
+  bool get isBusy => _busy;
+  bool get isLoaded => _loaded;
+  bool get isAuthenticated => _user != null;
+  String? get error => _error;
+  String get baseUrl => _api.baseUrl;
 
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Invoice> get invoices => List.unmodifiable(_invoices);
@@ -94,34 +125,279 @@ class AppStore extends ChangeNotifier {
     return total / _customers.length;
   }
 
-  Customer addCustomer({
+  /// Memulihkan sesi tersimpan saat aplikasi dibuka.
+  Future<void> restoreSession() async {
+    try {
+      final token = await _tokens.readToken();
+
+      if (token != null) {
+        try {
+          final user = await _api.me(token);
+          _token = token;
+          _user = user;
+          await _loadData();
+        } on ApiException catch (error) {
+          if (error.statusCode == 401 || error.statusCode == 403) {
+            await _tokens.clear();
+          } else {
+            _error = error.message;
+          }
+        }
+      } else if (await _tokens.readDemo()) {
+        _enterDemoState();
+      }
+    } finally {
+      _restoring = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> login({required String email, required String password}) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final session = await _api.login(email: email, password: password);
+      _token = session.token;
+      _user = session.user;
+      _demo = false;
+      await _tokens.saveToken(session.token);
+
+      try {
+        await _loadData();
+      } on ApiException catch (error) {
+        _error = error.message;
+      }
+
+      return true;
+    } on ApiException catch (error) {
+      _error = error.message;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> enterDemoMode() async {
+    _error = null;
+    _enterDemoState();
+    await _tokens.setDemo(true);
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    final token = _token;
+
+    _user = null;
+    _token = null;
+    _demo = false;
+    _loaded = false;
+    _error = null;
+    _customers = const [];
+    _invoices = const [];
+    notifyListeners();
+
+    await _tokens.clear();
+
+    if (token != null) {
+      unawaited(_api.logout(token).catchError((_) {}));
+    }
+  }
+
+  Future<void> refresh() async {
+    if (_demo || _token == null) return;
+
+    _error = null;
+    notifyListeners();
+
+    try {
+      await _loadData();
+    } on ApiException catch (error) {
+      _error = error.message;
+      notifyListeners();
+    }
+  }
+
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
+  Future<Customer> addCustomer({
     required String name,
     required String phone,
     required String internetNumber,
     required int monthlyPrice,
     required bool isActive,
     required String pppoeUsername,
+    required String pppoePassword,
     required String profile,
     required String address,
-  }) {
-    final customer = Customer(
-      id: 'c${DateTime.now().microsecondsSinceEpoch}',
-      name: name.trim(),
-      phone: phone.trim(),
-      internetNumber: internetNumber.trim(),
-      monthlyPrice: monthlyPrice,
-      isActive: isActive,
-      pppoeUsername: pppoeUsername.trim(),
-      profile: profile.trim(),
-      address: address.trim(),
-      joinedAt: DateTime.now(),
-    );
-    _customers = [..._customers, customer];
-    notifyListeners();
-    return customer;
+  }) async {
+    if (_demo) {
+      final customer = Customer(
+        id: 'c${DateTime.now().microsecondsSinceEpoch}',
+        name: name.trim(),
+        phone: phone.trim(),
+        internetNumber: internetNumber.trim(),
+        monthlyPrice: monthlyPrice,
+        isActive: isActive,
+        pppoeUsername: pppoeUsername.trim(),
+        profile: profile.trim(),
+        address: address.trim(),
+        joinedAt: DateTime.now(),
+      );
+      _customers = [..._customers, customer];
+      notifyListeners();
+      return customer;
+    }
+
+    return _guard(() async {
+      final customer = await _api.createCustomer(
+        _requireToken(),
+        name: name,
+        phone: phone,
+        internetNumber: internetNumber,
+        monthlyPrice: monthlyPrice,
+        isActive: isActive,
+        pppoeUsername: pppoeUsername,
+        pppoePassword: pppoePassword,
+        profile: profile,
+        address: address,
+      );
+      _customers = [..._customers, customer];
+      notifyListeners();
+      return customer;
+    });
   }
 
-  void updateCustomer(Customer updated) {
+  Future<Customer> updateCustomer(Customer updated) async {
+    if (_demo) {
+      _replaceCustomer(updated);
+      return updated;
+    }
+
+    return _guard(() async {
+      final customer = await _api.updateCustomer(
+        _requireToken(),
+        id: updated.id,
+        name: updated.name,
+        phone: updated.phone,
+        internetNumber: updated.internetNumber,
+        monthlyPrice: updated.monthlyPrice,
+        isActive: updated.isActive,
+        profile: updated.profile,
+        address: updated.address,
+      );
+      _replaceCustomer(customer);
+      return customer;
+    });
+  }
+
+  Future<void> deleteCustomer(String id) async {
+    if (_demo) {
+      _removeCustomer(id);
+      return;
+    }
+
+    await _guard(() async {
+      await _api.deleteCustomer(_requireToken(), id);
+      _removeCustomer(id);
+    });
+  }
+
+  Future<Invoice> markInvoicePaid(String invoiceId) async {
+    return _setInvoicePaid(invoiceId, paid: true);
+  }
+
+  Future<Invoice> markInvoiceUnpaid(String invoiceId) async {
+    return _setInvoicePaid(invoiceId, paid: false);
+  }
+
+  Future<Invoice> _setInvoicePaid(
+    String invoiceId, {
+    required bool paid,
+  }) async {
+    if (_demo) {
+      final index = _invoices.indexWhere((invoice) => invoice.id == invoiceId);
+      if (index < 0) {
+        throw ApiException('Tagihan tidak ditemukan.');
+      }
+      final updated = paid
+          ? _invoices[index].markAsPaid(DateTime.now())
+          : _invoices[index].markAsUnpaid();
+      _invoices = [
+        for (final invoice in _invoices)
+          if (invoice.id == invoiceId) updated else invoice,
+      ];
+      notifyListeners();
+      return updated;
+    }
+
+    return _guard(() async {
+      final invoice = await _api.setInvoicePaid(
+        _requireToken(),
+        invoiceId,
+        paid: paid,
+      );
+      _invoices = [
+        for (final item in _invoices)
+          if (item.id == invoice.id) invoice else item,
+      ];
+      notifyListeners();
+      return invoice;
+    });
+  }
+
+  Invoice? invoiceById(String id) {
+    for (final invoice in _invoices) {
+      if (invoice.id == id) return invoice;
+    }
+    return null;
+  }
+
+  /// Password PPPoE sementara untuk pelanggan baru bila pengguna tidak
+  /// mengisinya sendiri.
+  String generatePppoePassword() {
+    const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+    final buffer = StringBuffer('tj');
+    for (var i = 0; i < 8; i++) {
+      buffer.write(letters[_random.nextInt(letters.length)]);
+    }
+    return buffer.toString();
+  }
+
+  static String periodLabel(Invoice invoice) =>
+      formatMonthYear(invoice.dueDate);
+
+  Future<void> _loadData() async {
+    final token = _requireToken();
+    final results = await Future.wait([
+      _api.customers(token),
+      _api.invoices(token),
+    ]);
+
+    _customers = results[0] as List<Customer>;
+    _invoices = results[1] as List<Invoice>;
+    _loaded = true;
+    _error = null;
+    notifyListeners();
+  }
+
+  void _enterDemoState() {
+    final seed = DemoData.build(now: _now);
+    _customers = List.of(seed.customers);
+    _invoices = List.of(seed.invoices);
+    _demo = true;
+    _user = AppUser.demo();
+    _token = null;
+    _loaded = true;
+  }
+
+  void _replaceCustomer(Customer updated) {
     _customers = [
       for (final customer in _customers)
         if (customer.id == updated.id) updated else customer,
@@ -145,39 +421,28 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void deleteCustomer(String id) {
+  void _removeCustomer(String id) {
     _customers = _customers.where((customer) => customer.id != id).toList();
     _invoices = _invoices.where((invoice) => invoice.customerId != id).toList();
     notifyListeners();
   }
 
-  void markInvoicePaid(String invoiceId) {
-    _invoices = [
-      for (final invoice in _invoices)
-        if (invoice.id == invoiceId)
-          invoice.markAsPaid(DateTime.now())
-        else
-          invoice,
-    ];
-    notifyListeners();
-  }
-
-  void markInvoiceUnpaid(String invoiceId) {
-    _invoices = [
-      for (final invoice in _invoices)
-        if (invoice.id == invoiceId) invoice.markAsUnpaid() else invoice,
-    ];
-    notifyListeners();
-  }
-
-  Invoice? invoiceById(String id) {
-    for (final invoice in _invoices) {
-      if (invoice.id == id) return invoice;
+  String _requireToken() {
+    final token = _token;
+    if (token == null) {
+      throw ApiException('Sesi Anda telah berakhir. Silakan masuk kembali.');
     }
-    return null;
+    return token;
   }
 
-  /// Label periode tagihan, contoh `Desember 2026`.
-  static String periodLabel(Invoice invoice) =>
-      formatMonthYear(invoice.dueDate);
+  Future<T> _guard<T>(Future<T> Function() action) async {
+    _error = null;
+    try {
+      return await action();
+    } on ApiException catch (error) {
+      _error = error.message;
+      notifyListeners();
+      rethrow;
+    }
+  }
 }

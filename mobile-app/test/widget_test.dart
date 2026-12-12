@@ -2,9 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tjtech_mobile/app.dart';
 import 'package:tjtech_mobile/widgets/customer_tile.dart';
 import 'package:tjtech_mobile/widgets/invoice_tile.dart';
+
+Future<void> _openDemoMode(WidgetTester tester) async {
+  final demoButton = find.text('Coba mode demo');
+  await tester.ensureVisible(demoButton);
+  await tester.pumpAndSettle();
+  await tester.tap(demoButton);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   setUpAll(() async {
@@ -12,14 +21,42 @@ void main() {
     await initializeDateFormatting('id_ID');
   });
 
-  testWidgets('menampilkan tiga menu utama TJTech', (tester) async {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('menampilkan halaman masuk dengan alamat server TJTech', (
+    tester,
+  ) async {
     await tester.pumpWidget(const TjTechApp());
     await tester.pumpAndSettle();
+
+    expect(find.text('Masuk ke akun Anda'), findsOneWidget);
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(find.text('pay.mufind.net'), findsOneWidget);
+    expect(find.text('Coba mode demo'), findsOneWidget);
+  });
+
+  testWidgets('validasi form masuk berjalan', (tester) async {
+    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Email wajib diisi'), findsOneWidget);
+    expect(find.text('Password wajib diisi'), findsOneWidget);
+  });
+
+  testWidgets('mode demo menampilkan tiga menu utama TJTech', (tester) async {
+    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpAndSettle();
+
+    await _openDemoMode(tester);
 
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Pelanggan'), findsWidgets);
     expect(find.text('Tagihan'), findsWidgets);
-    expect(find.textContaining('Versi 26.12.1'), findsNothing);
   });
 
   testWidgets('navigasi, detail pelanggan, dan detail tagihan berjalan', (
@@ -32,6 +69,7 @@ void main() {
 
     await tester.pumpWidget(const TjTechApp());
     await tester.pumpAndSettle();
+    await _openDemoMode(tester);
 
     expect(find.text('Dashboard'), findsWidgets);
 
@@ -66,6 +104,7 @@ void main() {
 
     await tester.pumpWidget(const TjTechApp());
     await tester.pumpAndSettle();
+    await _openDemoMode(tester);
 
     await tester.tap(find.text('Pelanggan'));
     await tester.pumpAndSettle();

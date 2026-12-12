@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/api_client.dart';
 import '../../data/app_scope.dart';
 import '../../models/invoice.dart';
 import '../../theme/app_colors.dart';
@@ -231,7 +232,9 @@ class _InvoiceDetailSheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 Center(
                   child: Text(
-                    'Perubahan status hanya tersimpan di perangkat (mode demo).',
+                    store.isDemo
+                        ? 'Perubahan status hanya tersimpan di perangkat (mode demo).'
+                        : 'Perubahan status akan disimpan ke server TJTech.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 10,
@@ -247,25 +250,41 @@ class _InvoiceDetailSheet extends StatelessWidget {
     );
   }
 
-  void _markPaid(BuildContext context, Invoice invoice) {
+  Future<void> _markPaid(BuildContext context, Invoice invoice) async {
+    final store = AppScope.of(context);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    AppScope.of(context).markInvoicePaid(invoice.id);
-    navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Tagihan ${invoice.customerName} ditandai lunas.'),
-      ),
-    );
+
+    try {
+      await store.markInvoicePaid(invoice.id);
+      if (!navigator.mounted) return;
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Tagihan ${invoice.customerName} ditandai lunas.'),
+        ),
+      );
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
-  void _markUnpaid(BuildContext context, Invoice invoice) {
+  Future<void> _markUnpaid(BuildContext context, Invoice invoice) async {
+    final store = AppScope.of(context);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    AppScope.of(context).markInvoiceUnpaid(invoice.id);
-    navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('Pembayaran ${invoice.customerName} dibatalkan.')),
-    );
+
+    try {
+      await store.markInvoiceUnpaid(invoice.id);
+      if (!navigator.mounted) return;
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Pembayaran ${invoice.customerName} dibatalkan.'),
+        ),
+      );
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 }

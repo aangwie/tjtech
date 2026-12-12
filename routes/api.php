@@ -1,7 +1,31 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\WhatsappController;
+use Illuminate\Support\Facades\Route;
 
 Route::post('/send-message', [WhatsappController::class, 'sendMessage']);
+
+/*
+|--------------------------------------------------------------------------
+| API Aplikasi Mobile
+|--------------------------------------------------------------------------
+| Autentikasi memakai token terenkripsi (stateless) yang diterbitkan oleh
+| /api/login. Sertakan token pada header: Authorization: Bearer <token>.
+*/
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
+
+Route::middleware(['api.token', 'throttle:120,1'])->group(function () {
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/customers', [CustomerController::class, 'index']);
+    Route::post('/customers', [CustomerController::class, 'store']);
+    Route::put('/customers/{customer}', [CustomerController::class, 'update']);
+    Route::delete('/customers/{customer}', [CustomerController::class, 'destroy']);
+
+    Route::get('/invoices', [InvoiceController::class, 'index']);
+    Route::patch('/invoices/{invoice}/paid', [InvoiceController::class, 'setPaid']);
+});

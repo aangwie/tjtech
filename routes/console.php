@@ -4,12 +4,15 @@ use Illuminate\Support\Facades\Schedule;
 use App\Models\CronLog;
 
 // Helper function to log cron
-function logCron($command, $status, $output = null) {
-    CronLog::create([
-        'command' => $command,
-        'status' => $status,
-        'output' => $output
-    ]);
+if (!function_exists('logCron')) {
+    function logCron($command, $status, $output = null)
+    {
+        CronLog::create([
+            'command' => $command,
+            'status' => $status,
+            'output' => $output
+        ]);
+    }
 }
 
 // Jalankan perintah billing:check-unpaid setiap hari jam 00:01

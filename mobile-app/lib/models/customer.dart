@@ -13,6 +13,22 @@ class Customer {
     required this.joinedAt,
   });
 
+  factory Customer.fromJson(Map<String, dynamic> json) {
+    return Customer(
+      id: '${json['id'] ?? ''}',
+      name: (json['name'] as String?)?.trim() ?? '',
+      phone: (json['phone'] as String?)?.trim() ?? '',
+      internetNumber: (json['internet_number'] as String?)?.trim() ?? '',
+      monthlyPrice: (json['monthly_price'] as num?)?.toInt() ?? 0,
+      isActive: json['is_active'] == true,
+      pppoeUsername: (json['pppoe_username'] as String?)?.trim() ?? '',
+      profile: (json['profile'] as String?)?.trim() ?? '',
+      address: (json['address'] as String?)?.trim() ?? '',
+      joinedAt:
+          DateTime.tryParse('${json['joined_at'] ?? ''}') ?? DateTime.now(),
+    );
+  }
+
   final String id;
   final String name;
   final String phone;
