@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../models/app_user.dart';
+import '../models/connection_stats.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
 import '../utils/formatters.dart';
@@ -14,7 +15,7 @@ import 'token_store.dart';
 /// Sumber data tunggal untuk seluruh layar.
 ///
 /// Dua mode didukung:
-/// - **Server**: seluruh data dibaca dan ditulis ke API TJTech.
+/// - **Server**: seluruh data dibaca dan ditulis ke API BillNet.
 /// - **Demo**: data contoh lokal, berguna saat server belum dapat dijangkau.
 class AppStore extends ChangeNotifier {
   AppStore({ApiClient? api, TokenStore? tokens, DateTime? now})
@@ -29,6 +30,7 @@ class AppStore extends ChangeNotifier {
 
   List<Customer> _customers = const [];
   List<Invoice> _invoices = const [];
+  ConnectionStats? _stats;
 
   AppUser? _user;
   String? _token;
@@ -73,6 +75,23 @@ class AppStore extends ChangeNotifier {
       _customers.where((customer) => customer.isActive).length;
 
   int get inactiveCustomers => totalCustomers - activeCustomers;
+
+  /// Statistik koneksi pelanggan dari server. Bila endpoint belum tersedia,
+  /// status aktif pelanggan dipakai sebagai perkiraan.
+  ConnectionStats get connectionStats =>
+      _stats ??
+      ConnectionStats(
+        totalCustomers: totalCustomers,
+        connectedCustomers: activeCustomers,
+        disconnectedCustomers: inactiveCustomers,
+        routerConnected: false,
+      );
+
+  int get connectedCustomers => connectionStats.connectedCustomers;
+
+  int get disconnectedCustomers => connectionStats.disconnectedCustomers;
+
+  bool get routerConnected => connectionStats.routerConnected;
 
   List<Invoice> get unpaidInvoices =>
       _invoices.where((invoice) => !invoice.isPaid).toList();
@@ -197,6 +216,7 @@ class AppStore extends ChangeNotifier {
     _error = null;
     _customers = const [];
     _invoices = const [];
+    _stats = null;
     notifyListeners();
 
     await _tokens.clear();
@@ -309,15 +329,15 @@ class AppStore extends ChangeNotifier {
     });
   }
 
-  Future<Invoice> markInvoicePaid(String invoiceId) async {
+  Future<InvoicePaymentResult> markInvoicePaid(String invoiceId) async {
     return _setInvoicePaid(invoiceId, paid: true);
   }
 
-  Future<Invoice> markInvoiceUnpaid(String invoiceId) async {
+  Future<InvoicePaymentResult> markInvoiceUnpaid(String invoiceId) async {
     return _setInvoicePaid(invoiceId, paid: false);
   }
 
-  Future<Invoice> _setInvoicePaid(
+  Future<InvoicePaymentResult> _setInvoicePaid(
     String invoiceId, {
     required bool paid,
   }) async {
@@ -334,21 +354,27 @@ class AppStore extends ChangeNotifier {
           if (invoice.id == invoiceId) updated else invoice,
       ];
       notifyListeners();
-      return updated;
+      return InvoicePaymentResult(
+        invoice: updated,
+        whatsappMessage: paid
+            ? 'Mode demo: notifikasi WhatsApp tidak dikirim.'
+            : null,
+      );
     }
 
     return _guard(() async {
-      final invoice = await _api.setInvoicePaid(
+      final result = await _api.setInvoicePaid(
         _requireToken(),
         invoiceId,
         paid: paid,
       );
+      final invoice = result.invoice;
       _invoices = [
         for (final item in _invoices)
           if (item.id == invoice.id) invoice else item,
       ];
       notifyListeners();
-      return invoice;
+      return result;
     });
   }
 
@@ -363,7 +389,7 @@ class AppStore extends ChangeNotifier {
   /// mengisinya sendiri.
   String generatePppoePassword() {
     const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
-    final buffer = StringBuffer('tj');
+    final buffer = StringBuffer('bn');
     for (var i = 0; i < 8; i++) {
       buffer.write(letters[_random.nextInt(letters.length)]);
     }
@@ -375,22 +401,39 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _loadData() async {
     final token = _requireToken();
-    final results = await Future.wait([
+    final results = await Future.wait<dynamic>([
       _api.customers(token),
       _api.invoices(token),
+      _api
+          .connectionStats(token)
+          .then<ConnectionStats?>((stats) => stats)
+          .catchError((_) => null),
     ]);
 
     _customers = results[0] as List<Customer>;
     _invoices = results[1] as List<Invoice>;
+    _stats = (results[2] as ConnectionStats?) ?? _fallbackStats();
     _loaded = true;
     _error = null;
     notifyListeners();
+  }
+
+  ConnectionStats _fallbackStats() {
+    final connected = _customers.where((customer) => customer.isActive).length;
+
+    return ConnectionStats(
+      totalCustomers: _customers.length,
+      connectedCustomers: connected,
+      disconnectedCustomers: _customers.length - connected,
+      routerConnected: false,
+    );
   }
 
   void _enterDemoState() {
     final seed = DemoData.build(now: _now);
     _customers = List.of(seed.customers);
     _invoices = List.of(seed.invoices);
+    _stats = _fallbackStats();
     _demo = true;
     _user = AppUser.demo();
     _token = null;

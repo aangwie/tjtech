@@ -303,7 +303,7 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 'Aplikasi mobile untuk memantau dashboard, data pelanggan, '
-                'dan tagihan layanan internet TJTech.',
+                'dan tagihan layanan internet BillNet.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.5,
@@ -345,7 +345,7 @@ class DashboardScreen extends StatelessWidget {
           content: Text(
             store.isDemo
                 ? 'Mode demo akan ditutup dan Anda kembali ke halaman masuk.'
-                : 'Anda perlu masuk kembali untuk mengakses data TJTech.',
+                : 'Anda perlu masuk kembali untuk mengakses data BillNet.',
             style: TextStyle(
               fontSize: 13,
               height: 1.5,
@@ -616,6 +616,24 @@ class _StatsGrid extends StatelessWidget {
         accent: AppColors.emerald600,
       ),
       StatCard(
+        label: 'Tersambung',
+        value: '${store.connectedCustomers}',
+        hint: store.connectionStats.isLive
+            ? 'Sesi PPPoE online via Mikrotik'
+            : 'Perkiraan dari status aktif pelanggan',
+        icon: Icons.wifi_rounded,
+        accent: AppColors.emerald500,
+      ),
+      StatCard(
+        label: 'Putus',
+        value: '${store.disconnectedCustomers}',
+        hint: store.connectionStats.isLive
+            ? 'Tidak ada sesi PPPoE aktif'
+            : 'Perkiraan dari status nonaktif pelanggan',
+        icon: Icons.wifi_off_rounded,
+        accent: AppColors.rose500,
+      ),
+      StatCard(
         label: 'Pelanggan Aktif',
         value: '${store.activeCustomers}',
         hint: '$activePercent% dari total pelanggan',
@@ -642,33 +660,35 @@ class _StatsGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 12.0;
-        if (constraints.maxWidth >= 720) {
+
+        Widget row(List<Widget> items) {
           return Row(
             children: [
-              for (var i = 0; i < cards.length; i++) ...[
+              for (var i = 0; i < items.length; i++) ...[
                 if (i > 0) const SizedBox(width: gap),
-                Expanded(child: cards[i]),
+                Expanded(child: items[i]),
               ],
             ],
           );
         }
+
+        if (constraints.maxWidth >= 720) {
+          return Column(
+            children: [
+              row(cards.sublist(0, 3)),
+              const SizedBox(height: gap),
+              row(cards.sublist(3)),
+            ],
+          );
+        }
+
         return Column(
           children: [
-            Row(
-              children: [
-                Expanded(child: cards[0]),
-                const SizedBox(width: gap),
-                Expanded(child: cards[1]),
-              ],
-            ),
+            row(cards.sublist(0, 2)),
             const SizedBox(height: gap),
-            Row(
-              children: [
-                Expanded(child: cards[2]),
-                const SizedBox(width: gap),
-                Expanded(child: cards[3]),
-              ],
-            ),
+            row(cards.sublist(2, 4)),
+            const SizedBox(height: gap),
+            row(cards.sublist(4, 6)),
           ],
         );
       },

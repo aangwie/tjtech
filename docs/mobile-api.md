@@ -1,6 +1,6 @@
-# API Mobile TJTech
+# API Mobile BillNet
 
-API ini dipakai aplikasi Android TJTech (`mobile-app/`) untuk membaca dan
+API ini dipakai aplikasi Android BillNet (`mobile-app/`) untuk membaca dan
 mengubah data pelanggan serta tagihan. Seluruh endpoint mengembalikan JSON:
 
 ```json
@@ -35,12 +35,53 @@ Cloudflare Turnstile (hanya berlaku untuk login web).
 | `POST` | `/api/login` | `email`, `password` | Terbitkan token |
 | `GET` | `/api/me` | — | Profil pengguna |
 | `POST` | `/api/logout` | — | Akhiri sesi (token stateless) |
+| `GET` | `/api/stats` | — | Jumlah pelanggan tersambung dan putus |
 | `GET` | `/api/customers` | `search`, `status=all\|active\|inactive` | Daftar pelanggan |
 | `POST` | `/api/customers` | `name`, `internet_number`, `pppoe_username`, `pppoe_password`, `monthly_price`, `phone`, `profile`, `address`, `is_active` | Tambah pelanggan |
 | `PUT` | `/api/customers/{id}` | `name`, `internet_number`, `monthly_price`, `phone`, `profile`, `address`, `is_active` | Ubah pelanggan |
 | `DELETE` | `/api/customers/{id}` | — | Hapus pelanggan |
 | `GET` | `/api/invoices` | `status=all\|paid\|unpaid`, `month`, `year`, `customer_id`, `search` | Daftar tagihan |
 | `PATCH` | `/api/invoices/{id}/paid` | `{ "paid": true\|false }` | Lunas / batal lunas |
+
+### Statistik koneksi
+
+`GET /api/stats` mengembalikan:
+
+```json
+{
+  "success": true,
+  "message": "Statistik koneksi pelanggan dimuat.",
+  "data": {
+    "total_customers": 120,
+    "connected_customers": 98,
+    "disconnected_customers": 22,
+    "router_connected": true,
+    "source": "router"
+  }
+}
+```
+
+Jika router Mikrotik tidak dapat dijangkau, `router_connected` bernilai
+`false` dan `source` bernilai `database`; jumlah tersambung memakai status
+pelanggan aktif di database sebagai perkiraan. Hasil disimpan di cache
+selama 60 detik per tenant.
+
+### Notifikasi WhatsApp saat lunas
+
+Ketika `PATCH /api/invoices/{id}/paid` mengubah tagihan dari belum lunas
+menjadi **lunas**, server utama mengirim notifikasi WhatsApp pembayaran ke
+nomor pelanggan memakai konfigurasi WhatsApp tenant. Respons menyertakan:
+
+```json
+"whatsapp": {
+  "sent": true,
+  "message": "Notifikasi WhatsApp terkirim."
+}
+```
+
+Jika nomor HP belum diisi atau gateway WhatsApp belum dikonfigurasi,
+tagihan tetap ditandai lunas dan `whatsapp.sent` bernilai `false` beserta
+alasannya pada `whatsapp.message`.
 
 Pembatasan data mengikuti `TenantScope`:
 

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
 
-/// Tema Material 3 TJTech.
+/// Tema Material 3 BillNet.
 abstract final class AppTheme {
   static ThemeData get light => _build(
     ColorScheme.fromSeed(

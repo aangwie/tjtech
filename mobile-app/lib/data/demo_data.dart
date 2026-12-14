@@ -17,7 +17,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Budi Santoso',
       '0812-3456-7890',
-      'TJ-0001',
+      'BN-0001',
       250000,
       'Home 20 Mbps',
       'Jl. Melati No. 12, Sukamaju',
@@ -26,7 +26,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Siti Aminah',
       '0813-2211-3344',
-      'TJ-0002',
+      'BN-0002',
       200000,
       'Home 10 Mbps',
       'Jl. Kenanga No. 8, Sukamaju',
@@ -35,7 +35,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Agus Setiawan',
       '0857-8899-1122',
-      'TJ-0003',
+      'BN-0003',
       350000,
       'Gaming 50 Mbps',
       'Jl. Anggrek No. 21, Cendana',
@@ -44,7 +44,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Dewi Lestari',
       '0821-4455-6677',
-      'TJ-0004',
+      'BN-0004',
       250000,
       'Home 20 Mbps',
       'Jl. Mawar No. 5, Cendana',
@@ -53,7 +53,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Rizky Pratama',
       '0819-7788-9900',
-      'TJ-0005',
+      'BN-0005',
       500000,
       'Bisnis 100 Mbps',
       'Jl. Raya Utama No. 45, Kota',
@@ -62,7 +62,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Nur Hidayah',
       '0852-1122-3344',
-      'TJ-0006',
+      'BN-0006',
       150000,
       'Home 10 Mbps',
       'Jl. Dahlia No. 3, Sukamaju',
@@ -71,7 +71,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Joko Susilo',
       '0812-9090-1212',
-      'TJ-0007',
+      'BN-0007',
       300000,
       'Home 30 Mbps',
       'Jl. Flamboyan No. 17, Cendana',
@@ -80,7 +80,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Rina Wati',
       '0856-3344-5566',
-      'TJ-0008',
+      'BN-0008',
       200000,
       'Home 20 Mbps',
       'Jl. Cempaka No. 9, Kota',
@@ -89,7 +89,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Andi Saputra',
       '0813-6677-8899',
-      'TJ-0009',
+      'BN-0009',
       250000,
       'Home 20 Mbps',
       'Jl. Kamboja No. 14, Sukamaju',
@@ -98,7 +98,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Maya Sari',
       '0822-5566-7788',
-      'TJ-0010',
+      'BN-0010',
       350000,
       'Bisnis 50 Mbps',
       'Jl. Pahlawan No. 2, Kota',
@@ -107,7 +107,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Hendra Gunawan',
       '0851-2233-4455',
-      'TJ-0011',
+      'BN-0011',
       150000,
       'Home 10 Mbps',
       'Jl. Teratai No. 30, Cendana',
@@ -116,7 +116,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Putri Anjani',
       '0817-9988-7766',
-      'TJ-0012',
+      'BN-0012',
       300000,
       'Home 30 Mbps',
       'Jl. Seroja No. 11, Sukamaju',
@@ -125,7 +125,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Fajar Nugroho',
       '0812-1234-5678',
-      'TJ-0013',
+      'BN-0013',
       200000,
       'Home 20 Mbps',
       'Jl. Bougenville No. 6, Cendana',
@@ -134,7 +134,7 @@ abstract final class DemoData {
     _CustomerSeed(
       'Lina Marlina',
       '0858-7766-5544',
-      'TJ-0014',
+      'BN-0014',
       250000,
       'Home 20 Mbps',
       'Jl. Sekar No. 19, Kota',

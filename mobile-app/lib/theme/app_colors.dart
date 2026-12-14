@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Palet warna TJTech:
+/// Palet warna BillNet:
 /// putih sebagai kanvas, emerald sebagai aksen utama, rose + zinc sebagai
 /// aksen status dan netral.
 abstract final class AppColors {

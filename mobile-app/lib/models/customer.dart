@@ -1,4 +1,4 @@
-/// Data pelanggan TJTech.
+/// Data pelanggan BillNet.
 class Customer {
   const Customer({
     required this.id,

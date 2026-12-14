@@ -1,31 +1,42 @@
-# TJTech Mobile
+# BillNet Mobile
 
-Aplikasi Android TJTech untuk memantau operasional layanan internet dari
+Aplikasi Android **BillNet** untuk memantau operasional layanan internet dari
 genggaman. Dibangun dengan **Flutter** dan **Material 3**, memakai aksen
 **putih, emerald, dan rose** di atas netral **zinc**.
 
-Versi saat ini: **26.12.2** (build 261202). Aplikasi terhubung ke backend
+Versi saat ini: **26.12.3** (build 261203). Aplikasi terhubung ke backend
 Laravel di **`https://pay.mufind.net`**.
 
 ## Fitur
 
-Aplikasi hanya menampilkan tiga menu utama:
+Aplikasi menampilkan tiga menu utama:
 
 1. **Dashboard** — ringkasan pendapatan bulan berjalan, total pelanggan,
-   pelanggan aktif, tagihan belum dibayar, tingkat pembayaran, tagihan
-   terbaru, dan pelanggan terbaru.
+   pelanggan tersambung, pelanggan putus, pelanggan aktif, tagihan belum
+   dibayar, tingkat pembayaran, tagihan terbaru, dan pelanggan terbaru.
 2. **Manajemen Pelanggan** — pencarian, filter status, detail pelanggan,
    tambah, ubah, dan hapus data pelanggan.
 3. **Tagihan** — ringkasan tagihan, filter status, daftar tagihan per bulan,
    detail tagihan, serta aksi *Tandai Lunas* / *Batalkan Pembayaran*.
 
-Semua perubahan dikirim ke server melalui API mobile TJTech:
+Saat tagihan ditandai **Lunas** dari aplikasi, server utama otomatis
+mengirim notifikasi WhatsApp pembayaran ke nomor pelanggan. Status
+pengiriman ditampilkan pada pesan setelah aksi berhasil.
+
+Jumlah **Tersambung** dan **Putus** diambil dari API `/api/stats`. Bila
+router Mikrotik dapat dijangkau, server menghitung sesi PPPoE aktif; bila
+tidak, jumlah pelanggan aktif di database dipakai sebagai perkiraan.
+
+## API
+
+Semua perubahan dikirim ke server melalui API mobile BillNet:
 
 | Metode | Endpoint | Keterangan |
 | --- | --- | --- |
 | `POST` | `/api/login` | Masuk dan memperoleh token (berlaku 30 hari) |
 | `GET` | `/api/me` | Profil pengguna untuk sesi aktif |
 | `POST` | `/api/logout` | Mengakhiri sesi |
+| `GET` | `/api/stats` | Jumlah pelanggan tersambung dan putus |
 | `GET` | `/api/customers` | Daftar pelanggan (`search`, `status`) |
 | `POST` | `/api/customers` | Tambah pelanggan |
 | `PUT` | `/api/customers/{id}` | Ubah pelanggan |
@@ -66,7 +77,7 @@ lib/
 │   ├── app_scope.dart           # InheritedNotifier untuk akses state
 │   ├── demo_data.dart           # Data contoh untuk mode demo
 │   └── token_store.dart         # Penyimpanan token di perangkat
-├── models/                      # AppUser, Customer, Invoice
+├── models/                      # AppUser, Customer, Invoice, ConnectionStats
 ├── screens/
 │   ├── auth/login_screen.dart   # Halaman masuk & mode demo
 │   ├── home_shell.dart          # Navigasi 3 menu
@@ -87,7 +98,7 @@ flutter run
 ```
 
 Prasyarat: Flutter 3.50+, Android SDK, dan JDK 17/21. Untuk masuk ke data
-asli, gunakan akun TJTech yang emailnya sudah diverifikasi.
+asli, gunakan akun BillNet yang emailnya sudah diverifikasi.
 
 ## Build APK
 
@@ -105,12 +116,11 @@ build/app/outputs/flutter-apk/app-arm64-v8a-release.apk     # Android 64-bit (v8
 build/app/outputs/flutter-apk/app-x86_64-release.apk        # Emulator x86_64
 ```
 
-Pada rilis **26.12.2**, ketiga APK tersebut diunggah ke halaman *Releases*
-GitHub dengan nama:
+Pada rilis **26.12.3**, ketiga APK disalin ke folder `release/` dengan nama:
 
-- `TJTech-26.12.2-armeabi-v7a.apk`
-- `TJTech-26.12.2-arm64-v8a.apk`
-- `TJTech-26.12.2-x86_64.apk`
+- `BillNet-26.12.3-armeabi-v7a.apk`
+- `BillNet-26.12.3-arm64-v8a.apk`
+- `BillNet-26.12.3-x86_64.apk`
 
 > APK rilis ini ditandatangani dengan debug key bawaan Flutter dan ditujukan
 > untuk pengujian/internal. Untuk publikasi ke Play Store, buat keystore

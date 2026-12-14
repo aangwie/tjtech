@@ -2,8 +2,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Penyimpanan token dan preferensi sesi di perangkat.
 class TokenStore {
-  static const String _tokenKey = 'tjtech_api_token';
-  static const String _demoKey = 'tjtech_demo_mode';
+  static const String _tokenKey = 'billnet_api_token';
+  static const String _demoKey = 'billnet_demo_mode';
 
   Future<String?> readToken() async {
     final prefs = await SharedPreferences.getInstance();

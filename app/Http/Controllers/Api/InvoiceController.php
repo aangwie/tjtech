@@ -5,9 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Models\BalanceTopup;
 use App\Models\BillingPayment;
 use App\Models\Invoice;
+use App\Services\WhatsappService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -78,9 +82,13 @@ class InvoiceController extends ApiController
 
         $paid = (bool) $data['paid'];
         $adminId = $request->user()->id;
+        $notifyPaid = false;
+        $whatsapp = null;
 
         try {
             if ($paid && $invoice->status !== 'paid') {
+                $notifyPaid = true;
+
                 DB::transaction(function () use ($invoice, $adminId) {
                     $price = $this->effectivePrice($invoice);
                     $remaining = max(0, $price - (float) $invoice->amount_paid);
@@ -151,11 +159,83 @@ class InvoiceController extends ApiController
             return $this->fail('Gagal memperbarui pembayaran: ' . $e->getMessage(), 500);
         }
 
+        $user = $request->user();
+        $tenantId = $user->isOperator() ? ($user->parent_id ?: $user->id) : $user->id;
+        Cache::forget("api_connection_stats:{$tenantId}");
+
         $invoice->refresh()->load('customer');
 
+        if ($notifyPaid) {
+            $whatsapp = $this->sendPaidNotification($invoice);
+        }
+
+        $payload = ['invoice' => $this->invoicePayload($invoice)];
+
+        if ($whatsapp !== null) {
+            $payload['whatsapp'] = $whatsapp;
+        }
+
         return $this->ok(
-            ['invoice' => $this->invoicePayload($invoice)],
+            $payload,
             $paid ? 'Tagihan ditandai lunas.' : 'Pembayaran berhasil dibatalkan.'
         );
+    }
+
+    /**
+     * Kirim notifikasi WhatsApp pembayaran lunas melalui server utama.
+     *
+     * @return array{sent: bool, message: string}
+     */
+    private function sendPaidNotification(Invoice $invoice): array
+    {
+        $customer = $invoice->customer;
+
+        if (!$customer) {
+            return ['sent' => false, 'message' => 'Data pelanggan tidak ditemukan.'];
+        }
+
+        if (empty($customer->phone)) {
+            return ['sent' => false, 'message' => 'Nomor HP pelanggan belum diisi.'];
+        }
+
+        try {
+            $tglBayar = Carbon::now()->locale('id')->isoFormat('D MMMM Y, HH:mm');
+            $nominal = number_format((float) $invoice->amount_paid, 0, ',', '.');
+            $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
+            $linkDownload = route('frontend.invoice', $invoice->id);
+
+            $text = "*PEMBAYARAN DITERIMA*\n\n";
+            $text .= "Halo {$customer->name},\n";
+            $text .= "Terima kasih, pembayaran tagihan internet Anda telah kami terima.\n\n";
+            $text .= "📅 Tanggal Bayar: {$tglBayar}\n";
+            $text .= "💰 Nominal: Rp {$nominal}\n";
+            $text .= "💳 Metode: Manual\n";
+            $text .= "🗓️ Periode Tagihan: {$periode}\n";
+            $text .= "✅ Status: LUNAS\n\n";
+            $text .= "📄 *Unduh Invoice (PDF):*\n";
+            $text .= "{$linkDownload}\n\n";
+            $text .= "Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.";
+
+            $result = WhatsappService::send(
+                $customer->phone,
+                $text,
+                $customer->admin_id,
+                12
+            );
+
+            if (!empty($result['status'])) {
+                return ['sent' => true, 'message' => 'Notifikasi WhatsApp terkirim.'];
+            }
+
+            $message = $result['message'] ?? 'Gagal mengirim notifikasi WhatsApp.';
+            Log::warning("Gagal mengirim notifikasi WA lunas invoice {$invoice->id}: {$message}");
+
+            return ['sent' => false, 'message' => $message];
+        } catch (Throwable $e) {
+            report($e);
+            Log::error("Exception notifikasi WA lunas invoice {$invoice->id}: " . $e->getMessage());
+
+            return ['sent' => false, 'message' => 'Gagal mengirim notifikasi WhatsApp.'];
+        }
     }
 }

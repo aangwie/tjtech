@@ -10,14 +10,14 @@ import 'screens/home_shell.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 
-class TjTechApp extends StatefulWidget {
-  const TjTechApp({super.key});
+class BillNetApp extends StatefulWidget {
+  const BillNetApp({super.key});
 
   @override
-  State<TjTechApp> createState() => _TjTechAppState();
+  State<BillNetApp> createState() => _BillNetAppState();
 }
 
-class _TjTechAppState extends State<TjTechApp> {
+class _BillNetAppState extends State<BillNetApp> {
   late final AppStore _store = AppStore();
 
   @override

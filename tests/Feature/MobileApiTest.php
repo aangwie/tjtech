@@ -84,6 +84,15 @@ class MobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.customer_id', (string) $customer->id);
 
+        $this->withHeaders($headers)
+            ->getJson('/api/stats')
+            ->assertOk()
+            ->assertJsonPath('data.total_customers', 1)
+            ->assertJsonPath('data.connected_customers', 1)
+            ->assertJsonPath('data.disconnected_customers', 0)
+            ->assertJsonPath('data.router_connected', false)
+            ->assertJsonPath('data.source', 'database');
+
         $created = $this->withHeaders($headers)
             ->postJson('/api/customers', [
                 'name' => 'Pelanggan Baru',
@@ -118,7 +127,8 @@ class MobileApiTest extends TestCase
             ->patchJson("/api/invoices/{$invoice->id}/paid", ['paid' => true])
             ->assertOk()
             ->assertJsonPath('data.invoice.status', 'paid')
-            ->assertJsonPath('data.invoice.paid_amount', 200000);
+            ->assertJsonPath('data.invoice.paid_amount', 200000)
+            ->assertJsonPath('data.whatsapp.sent', false);
 
         $this->withHeaders($headers)
             ->patchJson("/api/invoices/{$invoice->id}/paid", ['paid' => false])

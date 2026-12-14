@@ -8,5 +8,5 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Intl.defaultLocale = 'id_ID';
   await initializeDateFormatting('id_ID');
-  runApp(const TjTechApp());
+  runApp(const BillNetApp());
 }

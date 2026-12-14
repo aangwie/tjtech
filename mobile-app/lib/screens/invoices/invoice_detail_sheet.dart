@@ -234,7 +234,7 @@ class _InvoiceDetailSheet extends StatelessWidget {
                   child: Text(
                     store.isDemo
                         ? 'Perubahan status hanya tersimpan di perangkat (mode demo).'
-                        : 'Perubahan status akan disimpan ke server TJTech.',
+                        : 'Perubahan status akan disimpan ke server BillNet.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 10,
@@ -256,12 +256,21 @@ class _InvoiceDetailSheet extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      await store.markInvoicePaid(invoice.id);
+      final result = await store.markInvoicePaid(invoice.id);
       if (!navigator.mounted) return;
       navigator.pop();
+
+      final whatsapp = result.whatsappSent
+          ? ' Notifikasi WhatsApp terkirim.'
+          : (result.whatsappMessage?.isNotEmpty == true
+                ? ' WhatsApp: ${result.whatsappMessage}'
+                : '');
+
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Tagihan ${invoice.customerName} ditandai lunas.'),
+          content: Text(
+            'Tagihan ${invoice.customerName} ditandai lunas.$whatsapp',
+          ),
         ),
       );
     } on ApiException catch (error) {

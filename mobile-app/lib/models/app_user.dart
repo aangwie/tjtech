@@ -17,16 +17,16 @@ class AppUser {
       role: (json['role'] as String?)?.trim() ?? '',
       company: (json['company'] as String?)?.trim().isNotEmpty == true
           ? json['company'] as String
-          : 'TJTech',
+          : 'BillNet',
     );
   }
 
   factory AppUser.demo() => const AppUser(
     id: 0,
     name: 'Mode Demo',
-    email: 'demo@tjtech.local',
+    email: 'demo@billnet.local',
     role: 'demo',
-    company: 'TJTech',
+    company: 'BillNet',
     isDemo: true,
   );
 

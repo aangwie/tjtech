@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/app_user.dart';
+import '../models/connection_stats.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
 
@@ -28,7 +29,20 @@ class AuthSession {
   final DateTime? expiresAt;
 }
 
-/// Klien HTTP untuk API mobile TJTech.
+/// Hasil perubahan status tagihan beserta status notifikasi WhatsApp.
+class InvoicePaymentResult {
+  const InvoicePaymentResult({
+    required this.invoice,
+    this.whatsappSent = false,
+    this.whatsappMessage,
+  });
+
+  final Invoice invoice;
+  final bool whatsappSent;
+  final String? whatsappMessage;
+}
+
+/// Klien HTTP untuk API mobile BillNet.
 ///
 /// Semua endpoint mengembalikan bentuk:
 /// `{ "success": bool, "message": string, "data": ... }`.
@@ -40,7 +54,7 @@ class ApiClient {
   }) : baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), ''),
        _client = client ?? http.Client();
 
-  /// Server Laravel TJTech.
+  /// Server Laravel BillNet.
   static const String defaultBaseUrl = 'https://pay.mufind.net';
 
   final String baseUrl;
@@ -192,6 +206,18 @@ class ApiClient {
     await _request('POST', '/api/logout', token: token);
   }
 
+  /// Statistik koneksi pelanggan (tersambung / putus) dari server.
+  Future<ConnectionStats> connectionStats(String token) async {
+    final payload = await _request('GET', '/api/stats', token: token);
+    final data = _data(payload);
+
+    if (data is! Map<String, dynamic>) {
+      throw ApiException('Respons statistik koneksi tidak valid.');
+    }
+
+    return ConnectionStats.fromJson(data);
+  }
+
   Future<List<Customer>> customers(
     String token, {
     String? search,
@@ -301,7 +327,7 @@ class ApiClient {
         .toList();
   }
 
-  Future<Invoice> setInvoicePaid(
+  Future<InvoicePaymentResult> setInvoicePaid(
     String token,
     String id, {
     required bool paid,
@@ -319,6 +345,15 @@ class ApiClient {
       throw ApiException('Respons status tagihan tidak valid.');
     }
 
-    return Invoice.fromJson(invoice);
+    final whatsapp = data is Map<String, dynamic> ? data['whatsapp'] : null;
+
+    return InvoicePaymentResult(
+      invoice: Invoice.fromJson(invoice),
+      whatsappSent:
+          whatsapp is Map<String, dynamic> && whatsapp['sent'] == true,
+      whatsappMessage: whatsapp is Map<String, dynamic>
+          ? (whatsapp['message'] as String?)?.trim()
+          : null,
+    );
   }
 }

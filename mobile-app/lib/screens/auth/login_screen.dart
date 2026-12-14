@@ -84,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Gunakan email dan password akun TJTech.',
+                            'Gunakan email dan password akun BillNet.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: scheme.onSurfaceVariant,

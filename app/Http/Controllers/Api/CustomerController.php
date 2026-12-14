@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Services\MikrotikService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -120,6 +121,8 @@ class CustomerController extends ApiController
             'comment' => $data['name'] . ' (' . $data['internet_number'] . ')',
         ]);
 
+        $this->forgetConnectionStats($user);
+
         return $this->ok([
             'customer' => $this->customerPayload($customer),
             'warning' => $warning,
@@ -178,6 +181,8 @@ class CustomerController extends ApiController
 
         $warning = $this->syncSecretUpdateToRouter($request->user(), $customer, $profile, $isActive);
 
+        $this->forgetConnectionStats($request->user());
+
         return $this->ok([
             'customer' => $this->customerPayload($customer->refresh()),
             'warning' => $warning,
@@ -198,7 +203,16 @@ class CustomerController extends ApiController
             return $this->fail('Gagal menghapus pelanggan: ' . $e->getMessage(), 500);
         }
 
+        $this->forgetConnectionStats($request->user());
+
         return $this->ok(null, 'Pelanggan berhasil dihapus.');
+    }
+
+    private function forgetConnectionStats($user): void
+    {
+        $tenantId = $user->isOperator() ? ($user->parent_id ?: $user->id) : $user->id;
+
+        Cache::forget("api_connection_stats:{$tenantId}");
     }
 
     private function syncNewSecretToRouter($user, array $secret): ?string

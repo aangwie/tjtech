@@ -212,7 +212,7 @@ class _CustomerFormSheetState extends State<_CustomerFormSheet> {
             SheetHeader(
               title: _isEditing ? 'Edit Pelanggan' : 'Tambah Pelanggan',
               subtitle: _isEditing
-                  ? 'Perbarui data pelanggan TJTech.'
+                  ? 'Perbarui data pelanggan BillNet.'
                   : 'Lengkapi data pelanggan baru.',
             ),
             const SizedBox(height: 6),
@@ -250,7 +250,7 @@ class _CustomerFormSheetState extends State<_CustomerFormSheet> {
               textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Nomor internet',
-                hintText: 'TJ-0015',
+                hintText: 'BN-0015',
                 prefixIcon: Icon(Icons.tag_rounded, size: 20),
               ),
               validator: (value) {
@@ -390,7 +390,7 @@ class _CustomerFormSheetState extends State<_CustomerFormSheet> {
               child: Text(
                 store.isDemo
                     ? 'Data hanya tersimpan di perangkat (mode demo).'
-                    : 'Data akan disimpan ke server TJTech.',
+                    : 'Data akan disimpan ke server BillNet.',
                 style: TextStyle(
                   fontSize: 10.5,
                   color: scheme.onSurfaceVariant,

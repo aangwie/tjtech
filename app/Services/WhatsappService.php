@@ -194,7 +194,7 @@ class WhatsappService
      *
      * @return array{status: bool, message?: string, response?: string}
      */
-    public static function send($targetNumber, $message, $adminId = null)
+    public static function send($targetNumber, $message, $adminId = null, int $timeout = 25)
     {
         $adminId = $adminId ?: self::tenantAdminId();
 
@@ -240,7 +240,7 @@ class WhatsappService
                     'message' => $message,
                     'pesan' => $message,
                 ],
-            ], 25);
+            ], max(3, $timeout));
 
             if ($result['ok'] && (!empty($result['data']['success']) || !empty($result['data']['status']))) {
                 return [
@@ -276,7 +276,7 @@ class WhatsappService
             $client = new \GuzzleHttp\Client();
             $response = $client->post($url, [
                 'form_params' => $data,
-                'timeout' => 10,
+                'timeout' => max(3, $timeout),
                 'http_errors' => false,
             ]);
 

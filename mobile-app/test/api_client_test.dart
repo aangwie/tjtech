@@ -129,4 +129,50 @@ void main() {
     expect(invoices.single.customerName, 'Budi');
     expect(invoices.single.isPaid, isFalse);
   });
+
+  test('statistik koneksi dipetakan ke model ConnectionStats', () async {
+    final api = _clientReturning({
+      'success': true,
+      'data': {
+        'total_customers': 120,
+        'connected_customers': 98,
+        'disconnected_customers': 22,
+        'router_connected': true,
+        'source': 'router',
+      },
+    });
+
+    final stats = await api.connectionStats('token-uji');
+
+    expect(stats.totalCustomers, 120);
+    expect(stats.connectedCustomers, 98);
+    expect(stats.disconnectedCustomers, 22);
+    expect(stats.routerConnected, isTrue);
+    expect(stats.isLive, isTrue);
+  });
+
+  test('status notifikasi WhatsApp ikut dibaca saat tagihan lunas', () async {
+    final api = _clientReturning({
+      'success': true,
+      'data': {
+        'invoice': {
+          'id': '1',
+          'customer_id': '12',
+          'customer_name': 'Budi',
+          'due_date': '2026-12-10',
+          'price': 250000,
+          'status': 'paid',
+          'paid_amount': 250000,
+          'paid_at': '2026-12-14T08:00:00+00:00',
+        },
+        'whatsapp': {'sent': true, 'message': 'Notifikasi WhatsApp terkirim.'},
+      },
+    });
+
+    final result = await api.setInvoicePaid('token-uji', '1', paid: true);
+
+    expect(result.invoice.isPaid, isTrue);
+    expect(result.whatsappSent, isTrue);
+    expect(result.whatsappMessage, 'Notifikasi WhatsApp terkirim.');
+  });
 }

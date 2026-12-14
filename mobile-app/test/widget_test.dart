@@ -25,10 +25,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('menampilkan halaman masuk dengan alamat server TJTech', (
+  testWidgets('menampilkan halaman masuk dengan alamat server BillNet', (
     tester,
   ) async {
-    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Masuk ke akun Anda'), findsOneWidget);
@@ -38,7 +38,7 @@ void main() {
   });
 
   testWidgets('validasi form masuk berjalan', (tester) async {
-    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Masuk'));
@@ -48,8 +48,8 @@ void main() {
     expect(find.text('Password wajib diisi'), findsOneWidget);
   });
 
-  testWidgets('mode demo menampilkan tiga menu utama TJTech', (tester) async {
-    await tester.pumpWidget(const TjTechApp());
+  testWidgets('mode demo menampilkan tiga menu utama BillNet', (tester) async {
+    await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
 
     await _openDemoMode(tester);
@@ -67,7 +67,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
     await _openDemoMode(tester);
 
@@ -102,7 +102,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TjTechApp());
+    await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
     await _openDemoMode(tester);
 
