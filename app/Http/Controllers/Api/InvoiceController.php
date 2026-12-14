@@ -160,8 +160,7 @@ class InvoiceController extends ApiController
         }
 
         $user = $request->user();
-        $tenantId = $user->isOperator() ? ($user->parent_id ?: $user->id) : $user->id;
-        Cache::forget("api_connection_stats:{$tenantId}");
+        Cache::forget('api_connection_stats:' . $this->routerOwnerId($user));
 
         $invoice->refresh()->load('customer');
 

@@ -93,6 +93,29 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.router_connected', false)
             ->assertJsonPath('data.source', 'database');
 
+        $this->withHeaders($headers)
+            ->getJson('/api/monitor')
+            ->assertOk()
+            ->assertJsonPath('data.router_connected', false)
+            ->assertJsonPath('data.pppoe_active', 0)
+            ->assertJsonPath('data.dhcp_leases', 0)
+            ->assertJsonPath('data.static_users', 0)
+            ->assertJsonPath('data.simple_queues', 0);
+
+        foreach ([
+            '/api/monitor/pppoe',
+            '/api/monitor/dhcp-leases',
+            '/api/monitor/static-users',
+            '/api/monitor/simple-queues',
+        ] as $path) {
+            $this->withHeaders($headers)
+                ->getJson($path)
+                ->assertOk()
+                ->assertJsonPath('data.router_connected', false)
+                ->assertJsonPath('data.total', 0)
+                ->assertJsonPath('data.items', []);
+        }
+
         $created = $this->withHeaders($headers)
             ->postJson('/api/customers', [
                 'name' => 'Pelanggan Baru',

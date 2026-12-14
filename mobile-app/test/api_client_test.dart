@@ -175,4 +175,96 @@ void main() {
     expect(result.whatsappSent, isTrue);
     expect(result.whatsappMessage, 'Notifikasi WhatsApp terkirim.');
   });
+
+  test('ringkasan monitor dipetakan ke MonitorOverview', () async {
+    final api = _clientReturning({
+      'success': true,
+      'data': {
+        'router_connected': true,
+        'pppoe_active': 12,
+        'dhcp_leases': 8,
+        'static_users': 5,
+        'simple_queues': 3,
+        'updated_at': '2026-12-14T09:15:00+00:00',
+      },
+    });
+
+    final overview = await api.monitorOverview('token-uji');
+
+    expect(overview.routerConnected, isTrue);
+    expect(overview.pppoeActive, 12);
+    expect(overview.dhcpLeases, 8);
+    expect(overview.staticUsers, 5);
+    expect(overview.simpleQueues, 3);
+    expect(overview.updatedAt, isNotNull);
+  });
+
+  test('daftar sesi PPPoE dipetakan ke model PppoeSession', () async {
+    final api = _clientReturning({
+      'success': true,
+      'data': {
+        'router_connected': true,
+        'total': 1,
+        'updated_at': '2026-12-14T09:15:00+00:00',
+        'items': [
+          {
+            'id': '*A',
+            'name': 'budi01',
+            'customer_name': 'Budi',
+            'status': 'online',
+            'address': '10.10.0.20',
+            'caller_id': 'AA:BB:CC:DD:EE:FF',
+            'uptime': '1d02:03:04',
+            'service': 'pppoe',
+            'profile': 'Home 20 Mbps',
+            'bytes_in': 734003200,
+            'bytes_out': 104857600,
+            'comment': 'Budi (BN-0001)',
+            'disabled': false,
+          },
+        ],
+      },
+    });
+
+    final result = await api.pppoeSessions('token-uji');
+
+    expect(result.routerConnected, isTrue);
+    expect(result.total, 1);
+    expect(result.items.single.customerName, 'Budi');
+    expect(result.items.single.isOnline, isTrue);
+    expect(result.items.single.uptime, '1d02:03:04');
+    expect(result.items.single.bytesIn, 734003200);
+  });
+
+  test('daftar simple queue memuat rate dan limit', () async {
+    final api = _clientReturning({
+      'success': true,
+      'data': {
+        'router_connected': true,
+        'total': 1,
+        'items': [
+          {
+            'id': '*1',
+            'name': 'q-budi01',
+            'target': '10.10.0.20/32',
+            'max_limit': '5M/10M',
+            'rate_up': 1200000,
+            'rate_down': 5400000,
+            'bytes_up': 104857600,
+            'bytes_down': 734003200,
+            'comment': 'Budi',
+            'disabled': false,
+          },
+        ],
+      },
+    });
+
+    final result = await api.simpleQueues('token-uji');
+    final queue = result.items.single;
+
+    expect(queue.name, 'q-budi01');
+    expect(queue.maxLimit, '5M/10M');
+    expect(queue.rateTotal, 6600000);
+    expect(queue.bytesDown, 734003200);
+  });
 }

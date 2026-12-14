@@ -1,5 +1,6 @@
 import '../models/customer.dart';
 import '../models/invoice.dart';
+import '../models/monitor_data.dart';
 
 class SeedData {
   const SeedData({required this.customers, required this.invoices});
@@ -229,6 +230,96 @@ abstract final class DemoData {
   static String _pppoeOf(String name, int index) {
     final first = name.trim().split(' ').first.toLowerCase();
     return '$first${index.toString().padLeft(2, '0')}';
+  }
+
+  /// Status PPPoE contoh untuk seluruh pelanggan.
+  static List<PppoeSession> pppoeSessions(List<Customer> customers) {
+    return [
+      for (var i = 0; i < customers.length; i++)
+        PppoeSession(
+          id: '*${(i + 1).toRadixString(16).toUpperCase()}',
+          name: customers[i].pppoeUsername,
+          customerName: customers[i].name,
+          status: customers[i].isActive ? 'online' : 'offline',
+          address: customers[i].isActive ? '10.10.0.${20 + i}' : '',
+          callerId: customers[i].isActive
+              ? 'AA:BB:CC:0${i % 10}:11:${20 + i}'
+              : '',
+          uptime: customers[i].isActive
+              ? '${1 + i % 6}d${(i * 3) % 24}:${(i * 7) % 60}:11'
+              : '',
+          service: 'pppoe',
+          profile: customers[i].profile,
+          bytesIn: customers[i].isActive ? (i + 1) * 734003200 : 0,
+          bytesOut: customers[i].isActive ? (i + 1) * 104857600 : 0,
+          comment: '${customers[i].name} (${customers[i].internetNumber})',
+          disabled: !customers[i].isActive,
+        ),
+    ];
+  }
+
+  /// DHCP lease contoh.
+  static List<DhcpLease> dhcpLeases(List<Customer> customers) {
+    final active = customers.where((customer) => customer.isActive).toList();
+
+    return [
+      for (var i = 0; i < active.length; i++)
+        DhcpLease(
+          id: '*${(i + 1).toRadixString(16).toUpperCase()}',
+          address: '192.168.10.${10 + i}',
+          macAddress: 'D4:CA:6D:0${i % 10}:A1:B${i % 10}',
+          hostName: active[i].pppoeUsername,
+          status: i % 5 == 0 ? 'waiting' : 'bound',
+          expiresAfter: i % 5 == 0
+              ? '00:02:11'
+              : '23:${(59 - i).toString().padLeft(2, '0')}:00',
+          server: 'dhcp-lan',
+          comment: active[i].name,
+          isDynamic: true,
+          disabled: false,
+        ),
+    ];
+  }
+
+  /// Static user hotspot contoh.
+  static List<HotspotUser> staticUsers(List<Customer> customers) {
+    final active = customers.where((customer) => customer.isActive).toList();
+
+    return [
+      for (var i = 0; i < active.length; i++)
+        HotspotUser(
+          id: '*${(i + 1).toRadixString(16).toUpperCase()}',
+          name: 'hs-${active[i].pppoeUsername}',
+          profile: i.isEven ? '1-Day' : '7-Days',
+          uptime: '${i % 4}d${(i * 5) % 24}:${(i * 11) % 60}:00',
+          bytesIn: (i + 1) * 209715200,
+          bytesOut: (i + 1) * 31457280,
+          comment: active[i].name,
+          limitUptime: i.isEven ? '1d' : '7d',
+          disabled: false,
+        ),
+    ];
+  }
+
+  /// Simple queue contoh beserta rate realtime.
+  static List<SimpleQueue> simpleQueues(List<Customer> customers) {
+    final active = customers.where((customer) => customer.isActive).toList();
+
+    return [
+      for (var i = 0; i < active.length; i++)
+        SimpleQueue(
+          id: '*${(i + 1).toRadixString(16).toUpperCase()}',
+          name: 'q-${active[i].pppoeUsername}',
+          target: '10.10.0.${20 + i}/32',
+          maxLimit: '${5 + i}M/${10 + i * 2}M',
+          rateUp: (i * 370000) % 5000000,
+          rateDown: (i * 810000) % 20000000,
+          bytesUp: (i + 1) * 104857600,
+          bytesDown: (i + 1) * 734003200,
+          comment: active[i].name,
+          disabled: false,
+        ),
+    ];
   }
 
   static String _stamp(DateTime date) =>

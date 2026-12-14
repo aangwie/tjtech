@@ -24,9 +24,7 @@ class StatsController extends ApiController
         $query = $this->scopeCustomers(Customer::query(), $user);
         $total = (clone $query)->count();
 
-        $tenantId = $user->isOperator()
-            ? ($user->parent_id ?: $user->id)
-            : $user->id;
+        $tenantId = $this->routerOwnerId($user);
 
         $cacheKey = "api_connection_stats:{$tenantId}";
 

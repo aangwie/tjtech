@@ -4,6 +4,7 @@ import '../../core/app_info.dart';
 import 'customers/customers_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'invoices/invoices_screen.dart';
+import 'monitor/monitor_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -31,6 +32,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       const CustomersScreen(),
       const InvoicesScreen(),
+      const MonitorScreen(),
     ];
 
     return LayoutBuilder(
@@ -116,6 +118,11 @@ class _HomeShellState extends State<HomeShell> {
                         selectedIcon: Icon(Icons.receipt_long_rounded),
                         label: Text('Tagihan'),
                       ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.monitor_heart_outlined),
+                        selectedIcon: Icon(Icons.monitor_heart_rounded),
+                        label: Text('Monitor'),
+                      ),
                     ],
                   ),
                 ),
@@ -153,6 +160,11 @@ class _HomeShellState extends State<HomeShell> {
                   icon: Icon(Icons.receipt_long_outlined),
                   selectedIcon: Icon(Icons.receipt_long_rounded),
                   label: 'Tagihan',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.monitor_heart_outlined),
+                  selectedIcon: Icon(Icons.monitor_heart_rounded),
+                  label: 'Monitor',
                 ),
               ],
             ),

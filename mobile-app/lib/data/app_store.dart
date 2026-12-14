@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/connection_stats.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
+import '../models/monitor_data.dart';
 import '../utils/formatters.dart';
 import 'api_client.dart';
 import 'demo_data.dart';
@@ -383,6 +384,73 @@ class AppStore extends ChangeNotifier {
       if (invoice.id == id) return invoice;
     }
     return null;
+  }
+
+  // --- Monitor ---
+
+  Future<MonitorOverview> monitorOverview() async {
+    if (_demo) {
+      return MonitorOverview(
+        routerConnected: true,
+        pppoeActive: DemoData.pppoeSessions(_customers)
+            .where((session) => session.isOnline)
+            .length,
+        dhcpLeases: DemoData.dhcpLeases(_customers).length,
+        staticUsers: DemoData.staticUsers(_customers).length,
+        simpleQueues: DemoData.simpleQueues(_customers).length,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return _api.monitorOverview(_requireToken());
+  }
+
+  Future<MonitorResult<PppoeSession>> pppoeSessions() async {
+    if (_demo) {
+      return MonitorResult<PppoeSession>(
+        routerConnected: true,
+        items: DemoData.pppoeSessions(_customers),
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return _api.pppoeSessions(_requireToken());
+  }
+
+  Future<MonitorResult<DhcpLease>> dhcpLeases() async {
+    if (_demo) {
+      return MonitorResult<DhcpLease>(
+        routerConnected: true,
+        items: DemoData.dhcpLeases(_customers),
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return _api.dhcpLeases(_requireToken());
+  }
+
+  Future<MonitorResult<HotspotUser>> staticUsers() async {
+    if (_demo) {
+      return MonitorResult<HotspotUser>(
+        routerConnected: true,
+        items: DemoData.staticUsers(_customers),
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return _api.staticUsers(_requireToken());
+  }
+
+  Future<MonitorResult<SimpleQueue>> simpleQueues() async {
+    if (_demo) {
+      return MonitorResult<SimpleQueue>(
+        routerConnected: true,
+        items: DemoData.simpleQueues(_customers),
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    return _api.simpleQueues(_requireToken());
   }
 
   /// Password PPPoE sementara untuk pelanggan baru bila pengguna tidak

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\InvoiceController;
+use App\Http\Controllers\Api\MonitorController;
 use App\Http\Controllers\Api\StatsController;
 use App\Http\Controllers\Api\WhatsappController;
 use Illuminate\Support\Facades\Route;
@@ -31,4 +32,12 @@ Route::middleware(['api.token', 'throttle:120,1'])->group(function () {
 
     Route::get('/invoices', [InvoiceController::class, 'index']);
     Route::patch('/invoices/{invoice}/paid', [InvoiceController::class, 'setPaid']);
+
+    Route::prefix('monitor')->group(function () {
+        Route::get('/', [MonitorController::class, 'overview']);
+        Route::get('/pppoe', [MonitorController::class, 'pppoe']);
+        Route::get('/dhcp-leases', [MonitorController::class, 'dhcpLeases']);
+        Route::get('/static-users', [MonitorController::class, 'staticUsers']);
+        Route::get('/simple-queues', [MonitorController::class, 'simpleQueues']);
+    });
 });

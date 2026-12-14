@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tjtech_mobile/app.dart';
 import 'package:tjtech_mobile/widgets/customer_tile.dart';
 import 'package:tjtech_mobile/widgets/invoice_tile.dart';
+import 'package:tjtech_mobile/widgets/monitor_rows.dart';
 
 Future<void> _openDemoMode(WidgetTester tester) async {
   final demoButton = find.text('Coba mode demo');
@@ -48,7 +49,7 @@ void main() {
     expect(find.text('Password wajib diisi'), findsOneWidget);
   });
 
-  testWidgets('mode demo menampilkan tiga menu utama BillNet', (tester) async {
+  testWidgets('mode demo menampilkan empat menu utama BillNet', (tester) async {
     await tester.pumpWidget(const BillNetApp());
     await tester.pumpAndSettle();
 
@@ -57,6 +58,7 @@ void main() {
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Pelanggan'), findsWidgets);
     expect(find.text('Tagihan'), findsWidgets);
+    expect(find.text('Monitor'), findsWidgets);
   });
 
   testWidgets('navigasi, detail pelanggan, dan detail tagihan berjalan', (
@@ -120,5 +122,33 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Simpan Pelanggan'), findsOneWidget);
+  });
+
+  testWidgets('menu Monitor menampilkan empat pemantauan jaringan', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const BillNetApp());
+    await tester.pumpAndSettle();
+    await _openDemoMode(tester);
+
+    await tester.tap(find.text('Monitor').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pemantauan Jaringan'), findsOneWidget);
+    expect(find.text('PPPoE Monitoring'), findsOneWidget);
+    expect(find.text('DHCP Leases'), findsOneWidget);
+    expect(find.text('Static User'), findsOneWidget);
+    expect(find.text('Simple Queue'), findsOneWidget);
+
+    await tester.tap(find.text('PPPoE Monitoring'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Status online & offline pelanggan'), findsOneWidget);
+    expect(find.byType(PppoeSessionTile), findsWidgets);
   });
 }

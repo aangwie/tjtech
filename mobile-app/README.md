@@ -4,12 +4,12 @@ Aplikasi Android **BillNet** untuk memantau operasional layanan internet dari
 genggaman. Dibangun dengan **Flutter** dan **Material 3**, memakai aksen
 **putih, emerald, dan rose** di atas netral **zinc**.
 
-Versi saat ini: **26.12.3** (build 261203). Aplikasi terhubung ke backend
+Versi saat ini: **26.12.4** (build 261204). Aplikasi terhubung ke backend
 Laravel di **`https://pay.mufind.net`**.
 
 ## Fitur
 
-Aplikasi menampilkan tiga menu utama:
+Aplikasi menampilkan empat menu utama:
 
 1. **Dashboard** — ringkasan pendapatan bulan berjalan, total pelanggan,
    pelanggan tersambung, pelanggan putus, pelanggan aktif, tagihan belum
@@ -18,6 +18,18 @@ Aplikasi menampilkan tiga menu utama:
    tambah, ubah, dan hapus data pelanggan.
 3. **Tagihan** — ringkasan tagihan, filter status, daftar tagihan per bulan,
    detail tagihan, serta aksi *Tandai Lunas* / *Batalkan Pembayaran*.
+4. **Monitor** — pemantauan jaringan langsung dari Mikrotik:
+   - **PPPoE Monitoring** — status online/offline pelanggan, IP, uptime,
+     profile, serta trafik unduh/unggah. Diperbarui otomatis tiap 5 detik.
+   - **DHCP Leases** — alamat IP, MAC, hostname, status, dan masa berlaku
+     lease.
+   - **Static User** — daftar user hotspot terdaftar beserta profile dan
+     pemakaian datanya.
+   - **Simple Queue** — limit bandwidth dan trafik realtime per queue,
+     diperbarui otomatis tiap 5 detik.
+
+Setiap halaman Monitor memiliki pencarian, tarik-untuk-muat-ulang, indikator
+status router, dan penanda waktu pembaruan terakhir.
 
 Saat tagihan ditandai **Lunas** dari aplikasi, server utama otomatis
 mengirim notifikasi WhatsApp pembayaran ke nomor pelanggan. Status
@@ -43,6 +55,11 @@ Semua perubahan dikirim ke server melalui API mobile BillNet:
 | `DELETE` | `/api/customers/{id}` | Hapus pelanggan |
 | `GET` | `/api/invoices` | Daftar tagihan (`status`, `month`, `year`) |
 | `PATCH` | `/api/invoices/{id}/paid` | Tandai lunas / batalkan pembayaran |
+| `GET` | `/api/monitor` | Ringkasan jumlah data monitor |
+| `GET` | `/api/monitor/pppoe` | Status online/offline pelanggan PPPoE |
+| `GET` | `/api/monitor/dhcp-leases` | Daftar DHCP lease |
+| `GET` | `/api/monitor/static-users` | Daftar static user hotspot |
+| `GET` | `/api/monitor/simple-queues` | Daftar simple queue + rate |
 
 Token dikirim melalui header `Authorization: Bearer <token>`. Endpoint
 terlindungi otomatis memfilter data sesuai tenant pemilik akun (admin,
@@ -77,13 +94,15 @@ lib/
 │   ├── app_scope.dart           # InheritedNotifier untuk akses state
 │   ├── demo_data.dart           # Data contoh untuk mode demo
 │   └── token_store.dart         # Penyimpanan token di perangkat
-├── models/                      # AppUser, Customer, Invoice, ConnectionStats
+├── models/                      # AppUser, Customer, Invoice, ConnectionStats,
+│                                #   MonitorData
 ├── screens/
 │   ├── auth/login_screen.dart   # Halaman masuk & mode demo
-│   ├── home_shell.dart          # Navigasi 3 menu
+│   ├── home_shell.dart          # Navigasi 4 menu
 │   ├── dashboard/
 │   ├── customers/
-│   └── invoices/
+│   ├── invoices/
+│   └── monitor/                 # PPPoE, DHCP, Static User, Queue
 ├── theme/                       # Palet & tema Material 3
 ├── utils/formatters.dart        # Format rupiah, tanggal, periode
 └── widgets/                     # Komponen UI bersama
@@ -116,11 +135,11 @@ build/app/outputs/flutter-apk/app-arm64-v8a-release.apk     # Android 64-bit (v8
 build/app/outputs/flutter-apk/app-x86_64-release.apk        # Emulator x86_64
 ```
 
-Pada rilis **26.12.3**, ketiga APK disalin ke folder `release/` dengan nama:
+Pada rilis **26.12.4**, ketiga APK disalin ke folder `release/` dengan nama:
 
-- `BillNet-26.12.3-armeabi-v7a.apk`
-- `BillNet-26.12.3-arm64-v8a.apk`
-- `BillNet-26.12.3-x86_64.apk`
+- `BillNet-26.12.4-armeabi-v7a.apk`
+- `BillNet-26.12.4-arm64-v8a.apk`
+- `BillNet-26.12.4-x86_64.apk`
 
 > APK rilis ini ditandatangani dengan debug key bawaan Flutter dan ditujukan
 > untuk pengujian/internal. Untuk publikasi ke Play Store, buat keystore
@@ -152,6 +171,6 @@ php artisan optimize:clear
 flutter test
 ```
 
-Tes mencakup halaman masuk, validasi form, mode demo, tampilan tiga menu,
+Tes mencakup halaman masuk, validasi form, mode demo, tampilan empat menu,
 navigasi antar-layar, pembukaan detail pelanggan/tagihan, form tambah
-pelanggan, serta pemetaan respons API.
+pelanggan, halaman Monitor, serta pemetaan respons API.

@@ -42,6 +42,11 @@ Cloudflare Turnstile (hanya berlaku untuk login web).
 | `DELETE` | `/api/customers/{id}` | — | Hapus pelanggan |
 | `GET` | `/api/invoices` | `status=all\|paid\|unpaid`, `month`, `year`, `customer_id`, `search` | Daftar tagihan |
 | `PATCH` | `/api/invoices/{id}/paid` | `{ "paid": true\|false }` | Lunas / batal lunas |
+| `GET` | `/api/monitor` | — | Ringkasan jumlah data monitor |
+| `GET` | `/api/monitor/pppoe` | — | Sesi PPPoE yang sedang online |
+| `GET` | `/api/monitor/dhcp-leases` | — | Daftar DHCP lease |
+| `GET` | `/api/monitor/static-users` | — | Daftar static user hotspot |
+| `GET` | `/api/monitor/simple-queues` | — | Daftar simple queue + rate |
 
 ### Statistik koneksi
 
@@ -82,6 +87,44 @@ nomor pelanggan memakai konfigurasi WhatsApp tenant. Respons menyertakan:
 Jika nomor HP belum diisi atau gateway WhatsApp belum dikonfigurasi,
 tagihan tetap ditandai lunas dan `whatsapp.sent` bernilai `false` beserta
 alasannya pada `whatsapp.message`.
+
+### Monitor jaringan
+
+Kelima endpoint monitor memakai data Mikrotik milik tenant dan di-cache
+selama 12 detik agar polling aplikasi tidak membebani router.
+
+`GET /api/monitor` mengembalikan ringkasan:
+
+```json
+{
+  "success": true,
+  "data": {
+    "router_connected": true,
+    "pppoe_active": 42,
+    "dhcp_leases": 30,
+    "static_users": 18,
+    "simple_queues": 25,
+    "updated_at": "2026-12-14T09:15:00+00:00"
+  }
+}
+```
+
+Endpoint daftar memakai bentuk `{ "router_connected", "total", "items" }`:
+
+- `/api/monitor/pppoe` — `id`, `name`, `customer_name`, `status`
+  (`online`/`offline`), `address`, `caller_id`, `uptime`, `service`,
+  `profile`, `bytes_in`, `bytes_out`, `comment`, `disabled`, beserta
+  ringkasan `online` dan `offline`. Hanya pelanggan tenant yang ditampilkan.
+- `/api/monitor/dhcp-leases` — `address`, `mac_address`, `host_name`,
+  `status`, `expires_after`, `server`, `comment`, `dynamic`, `disabled`.
+- `/api/monitor/static-users` — `name`, `profile`, `uptime`, `bytes_in`,
+  `bytes_out`, `comment`, `limit_uptime`, `disabled`.
+- `/api/monitor/simple-queues` — `name`, `target`, `max_limit`, `rate_up`,
+  `rate_down`, `bytes_up`, `bytes_down`, `comment`, `disabled`.
+
+Bila router tidak terhubung, `router_connected` bernilai `false` dan `items`
+kosong; aplikasi menampilkan pemberitahuan agar konfigurasi Mikrotik
+diperiksa.
 
 Pembatasan data mengikuti `TenantScope`:
 

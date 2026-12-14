@@ -210,9 +210,7 @@ class CustomerController extends ApiController
 
     private function forgetConnectionStats($user): void
     {
-        $tenantId = $user->isOperator() ? ($user->parent_id ?: $user->id) : $user->id;
-
-        Cache::forget("api_connection_stats:{$tenantId}");
+        Cache::forget('api_connection_stats:' . $this->routerOwnerId($user));
     }
 
     private function syncNewSecretToRouter($user, array $secret): ?string

@@ -59,3 +59,32 @@ String initialsOf(String name) {
 
 String monthKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}';
+
+/// `1,2 Mbps` untuk kecepatan bit per detik.
+String formatBits(num bits) {
+  if (bits <= 0) return '0 bps';
+  if (bits < 1000) return '${bits.round()} bps';
+  if (bits < 1000000) return '${(bits / 1000).toStringAsFixed(1)} Kbps';
+  if (bits < 1000000000) return '${(bits / 1000000).toStringAsFixed(1)} Mbps';
+  return '${(bits / 1000000000).toStringAsFixed(1)} Gbps';
+}
+
+/// `1,2 GB` untuk ukuran data.
+String formatBytes(num bytes) {
+  if (bytes <= 0) return '0 B';
+
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+
+  final digits = unit == 0 || value >= 100 ? 0 : 1;
+  return '${value.toStringAsFixed(digits)} ${units[unit]}';
+}
+
+/// `14:05:09` untuk penanda waktu pembaruan data monitor.
+String formatClock(DateTime time) => DateFormat('HH:mm:ss').format(time);

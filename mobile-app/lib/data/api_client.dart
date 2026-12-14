@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/connection_stats.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
+import '../models/monitor_data.dart';
 
 /// Kegagalan yang berasal dari server atau koneksi.
 class ApiException implements Exception {
@@ -355,5 +356,60 @@ class ApiClient {
           ? (whatsapp['message'] as String?)?.trim()
           : null,
     );
+  }
+
+  /// Ringkasan jumlah data pada menu Monitor.
+  Future<MonitorOverview> monitorOverview(String token) async {
+    final payload = await _request('GET', '/api/monitor', token: token);
+    final data = _data(payload);
+
+    if (data is! Map<String, dynamic>) {
+      throw ApiException('Respons ringkasan monitor tidak valid.');
+    }
+
+    return MonitorOverview.fromJson(data);
+  }
+
+  /// Sesi PPPoE yang sedang online.
+  Future<MonitorResult<PppoeSession>> pppoeSessions(String token) async {
+    return _monitorList(token, '/api/monitor/pppoe', PppoeSession.fromJson);
+  }
+
+  /// Daftar DHCP lease.
+  Future<MonitorResult<DhcpLease>> dhcpLeases(String token) async {
+    return _monitorList(token, '/api/monitor/dhcp-leases', DhcpLease.fromJson);
+  }
+
+  /// Daftar static user hotspot.
+  Future<MonitorResult<HotspotUser>> staticUsers(String token) async {
+    return _monitorList(
+      token,
+      '/api/monitor/static-users',
+      HotspotUser.fromJson,
+    );
+  }
+
+  /// Daftar simple queue beserta trafik realtime.
+  Future<MonitorResult<SimpleQueue>> simpleQueues(String token) async {
+    return _monitorList(
+      token,
+      '/api/monitor/simple-queues',
+      SimpleQueue.fromJson,
+    );
+  }
+
+  Future<MonitorResult<T>> _monitorList<T>(
+    String token,
+    String path,
+    T Function(Map<String, dynamic>) parse,
+  ) async {
+    final payload = await _request('GET', path, token: token);
+    final data = _data(payload);
+
+    if (data is! Map<String, dynamic>) {
+      throw ApiException('Respons data monitor tidak valid.');
+    }
+
+    return MonitorResult<T>.fromJson(data, parse);
   }
 }

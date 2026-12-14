@@ -132,4 +132,17 @@ abstract class ApiController extends Controller
 
         return $price;
     }
+
+    /**
+     * ID admin pemilik konfigurasi router/WhatsApp untuk pengguna ini.
+     * Operator memakai admin induknya.
+     */
+    protected function routerOwnerId(User $user): int
+    {
+        if ($user->isOperator()) {
+            return (int) ($user->parent_id ?: $user->id);
+        }
+
+        return (int) $user->id;
+    }
 }
