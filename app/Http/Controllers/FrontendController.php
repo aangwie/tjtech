@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
-use App\Models\Customer;
 use App\Models\Company;
+use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\Plan;
 use App\Models\SiteSetting;
+use App\Scopes\TenantScope;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
-use Barryvdh\DomPDF\Facade\Pdf; // Tambahkan ini
+use Illuminate\Support\Facades\Crypt;
+
+ // Tambahkan ini
 
 class FrontendController extends Controller
 {
@@ -22,6 +27,7 @@ class FrontendController extends Controller
     public function pricing()
     {
         $plans = Plan::where('is_active', true)->withCount('users')->get();
+
         return view('frontend.pricing', compact('plans'));
     }
 
@@ -29,6 +35,7 @@ class FrontendController extends Controller
     public function about()
     {
         $setting = SiteSetting::first();
+
         return view('frontend.about', compact('setting'));
     }
 
@@ -36,6 +43,7 @@ class FrontendController extends Controller
     public function terms()
     {
         $setting = SiteSetting::first();
+
         return view('frontend.terms', compact('setting'));
     }
 
@@ -48,18 +56,18 @@ class FrontendController extends Controller
                 try {
                     $internet_number = decrypt($request->token);
                     $request->merge(['internet_number' => $internet_number]);
-                } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
+                } catch (DecryptException $e) {
                     return redirect()->route('frontend.index')->with('error', 'Token QR Code tidak valid atau telah usang.');
                 }
             }
 
-            if (!$request->has('internet_number')) {
+            if (! $request->has('internet_number')) {
                 return redirect()->route('frontend.index');
             }
-            if (!$request->has('month')) {
+            if (! $request->has('month')) {
                 $request->merge(['month' => date('n')]);
             }
-            if (!$request->has('year')) {
+            if (! $request->has('year')) {
                 $request->merge(['year' => date('Y')]);
             }
         }
@@ -73,7 +81,7 @@ class FrontendController extends Controller
         // Cari Customer berdasarkan Nomor Internet
         $customer = Customer::where('internet_number', $request->internet_number)->first();
 
-        if (!$customer) {
+        if (! $customer) {
             return redirect()->route('frontend.index')->with('error', 'Nomor Internet tidak ditemukan.');
         }
 
@@ -83,7 +91,7 @@ class FrontendController extends Controller
             ->whereYear('due_date', $request->year)
             ->first();
 
-        if (!$invoice) {
+        if (! $invoice) {
             return redirect()->route('frontend.index')->with('error', 'Tidak ada tagihan ditemukan untuk periode tersebut.');
         }
 
@@ -92,38 +100,56 @@ class FrontendController extends Controller
     }
 
     // 3. Cetak Invoice (Versi Publik Tanpa Login)
-    public function downloadInvoice($id)
+    // Hanya bisa diakses lewat signed URL atau token terenkripsi (dikirim via WA/QR).
+    public function downloadInvoice(Request $request, $id)
     {
-        $invoice = Invoice::with('customer')->findOrFail($id);
+        $isSigned = $request->hasValidSignature();
+        $tokenPayload = null;
+
+        if (! $isSigned && $request->filled('token')) {
+            try {
+                $tokenPayload = json_decode(Crypt::decryptString($request->token), true);
+            } catch (\Throwable $e) {
+                $tokenPayload = null;
+            }
+        }
+
+        $tokenValid = is_array($tokenPayload)
+            && (int) ($tokenPayload['invoice_id'] ?? 0) === (int) $id
+            && (int) ($tokenPayload['exp'] ?? 0) >= now()->getTimestamp();
+
+        abort_unless($isSigned || $tokenValid, 403, 'Link unduhan invoice tidak valid atau telah kedaluwarsa.');
+
+        $invoice = Invoice::withoutGlobalScopes()->with('customer')->findOrFail($id);
 
         // Determine Admin ID (Fallback to customer's admin_id if invoice doesn't have it)
         $adminId = $invoice->admin_id ?? $invoice->customer->admin_id;
 
-        $company = Company::withoutGlobalScope(\App\Scopes\TenantScope::class)
+        $company = Company::withoutGlobalScope(TenantScope::class)
             ->where('admin_id', $adminId)
             ->first();
 
         // Fallback 1: Jika Company spesifik tidak ketemu, cari punya Superadmin
-        if (!$company) {
-            $company = Company::withoutGlobalScope(\App\Scopes\TenantScope::class)
+        if (! $company) {
+            $company = Company::withoutGlobalScope(TenantScope::class)
                 ->whereHas('admin', function ($q) {
                     $q->where('role', 'superadmin');
                 })->first();
         }
 
         // Fallback 2: Ambil Company pertama yang ada di DB
-        if (!$company) {
-            $company = Company::withoutGlobalScope(\App\Scopes\TenantScope::class)->first();
+        if (! $company) {
+            $company = Company::withoutGlobalScope(TenantScope::class)->first();
         }
 
         // Convert Logo to Base64 for PDF
         $logoBase64 = null;
-        if ($company && !empty($company->logo_path)) {
-            $path = public_path('uploads/' . $company->logo_path);
+        if ($company && ! empty($company->logo_path)) {
+            $path = public_path('uploads/'.$company->logo_path);
             if (file_exists($path)) {
                 $type = pathinfo($path, PATHINFO_EXTENSION);
                 $data = file_get_contents($path);
-                $logoBase64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
+                $logoBase64 = 'data:image/'.$type.';base64,'.base64_encode($data);
             }
         }
 
@@ -131,7 +157,7 @@ class FrontendController extends Controller
             'invoice' => $invoice,
             'company' => $company,
             'logoBase64' => $logoBase64,
-            'isPdf' => true
+            'isPdf' => true,
         ];
 
         $pdf = Pdf::loadView('billing.invoice', $data);
@@ -139,7 +165,7 @@ class FrontendController extends Controller
         $pdf->setOptions(['isRemoteEnabled' => true]);
         $pdf->setPaper('a4', 'portrait');
 
-        $fileName = 'Invoice-' . $invoice->customer->internet_number . '-' . $invoice->id . '.pdf';
+        $fileName = 'Invoice-'.$invoice->customer->internet_number.'-'.$invoice->id.'.pdf';
 
         return $pdf->download($fileName);
     }

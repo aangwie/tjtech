@@ -4,10 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Invoice;
-use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
-
+use App\Models\RouterConnectionLog;
+use App\Models\RouterSetting;
 use App\Services\MikrotikService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -40,14 +41,14 @@ class DashboardController extends Controller
         $isConnected = $this->mikrotik->isConnected();
 
         // ── LOG ROUTER CONNECTION ATTEMPT ──
-        $activeRouter = \App\Models\RouterSetting::where('is_active', true)->first();
-        if (!$activeRouter) {
-            $activeRouter = \App\Models\RouterSetting::first();
+        $activeRouter = RouterSetting::where('is_active', true)->first();
+        if (! $activeRouter) {
+            $activeRouter = RouterSetting::first();
         }
 
         if ($activeRouter) {
             try {
-                \App\Models\RouterConnectionLog::create([
+                RouterConnectionLog::create([
                     'user_id' => $user->id,
                     'router_setting_id' => $activeRouter->id,
                     'status' => $isConnected ? 'success' : 'failed',
@@ -163,7 +164,7 @@ class DashboardController extends Controller
         $routerLogs = [];
         if (isset($activeRouter) && $activeRouter) {
             try {
-                $routerLogs = \App\Models\RouterConnectionLog::with('routerSetting')
+                $routerLogs = RouterConnectionLog::with('routerSetting')
                     ->where('user_id', $user->id)
                     ->orderBy('created_at', 'desc')
                     ->get();
@@ -225,7 +226,7 @@ class DashboardController extends Controller
                     $ramData = [];
                     foreach ($lines as $line) {
                         if (strpos($line, '=') !== false) {
-                            list($key, $value) = explode('=', $line);
+                            [$key, $value] = explode('=', $line);
                             $ramData[trim($key)] = (int) trim($value);
                         }
                     }
@@ -272,7 +273,7 @@ class DashboardController extends Controller
                     $data = [];
                     foreach (explode("\n", $meminfo) as $line) {
                         if (strpos($line, ':') !== false) {
-                            list($key, $val) = explode(':', $line);
+                            [$key, $val] = explode(':', $line);
                             $data[trim($key)] = (int) trim($val) * 1024; // KB to Bytes
                         }
                     }
@@ -309,7 +310,7 @@ class DashboardController extends Controller
         }
 
         // Disk Usage (Cross-platform)
-        $diskPath = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? "C:" : base_path();
+        $diskPath = strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' ? 'C:' : base_path();
 
         try {
             $ds = @disk_total_space($diskPath);

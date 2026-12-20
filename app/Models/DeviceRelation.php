@@ -2,11 +2,19 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 
 class DeviceRelation extends Model
 {
-    protected $fillable = ['source_id', 'target_id'];
+    use BelongsToTenant;
+
+    protected $fillable = ['admin_id', 'source_id', 'target_id'];
+
+    public function admin()
+    {
+        return $this->belongsTo(User::class, 'admin_id');
+    }
 
     public function source()
     {

@@ -2,15 +2,16 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Models\Invoice;
 use App\Services\MikrotikService;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 class CheckUnpaidUsers extends Command
 {
     // Nama perintah yang nanti diketik di terminal
     protected $signature = 'billing:check-unpaid';
+
     protected $description = 'Cek user telat bayar (hanya logging, tidak mematikan koneksi)';
 
     public function handle(MikrotikService $mikrotik)
@@ -26,7 +27,8 @@ class CheckUnpaidUsers extends Command
             ->get();
 
         if ($overdueInvoices->count() == 0) {
-            $this->info("Tidak ada user yang menunggak.");
+            $this->info('Tidak ada user yang menunggak.');
+
             return;
         }
 

@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\MikrotikService;
+use App\Models\Customer;
 use App\Models\RouterSetting; // 1. Import Model RouterSetting
 use App\Models\SiteSetting;
-use App\Models\Customer;
+use App\Services\MikrotikService;
 use Illuminate\Http\Request;
 
 class PppoeController extends Controller
@@ -22,19 +22,19 @@ class PppoeController extends Controller
         // 2. Ambil Info Router dari Database
         $routerInfo = RouterSetting::where('is_active', true)->first();
         // Fallback: Jika tidak ada yang aktif (misal baru install), ambil yang pertama
-        if (!$routerInfo) {
+        if (! $routerInfo) {
             $routerInfo = RouterSetting::first();
         }
 
         $siteSetting = SiteSetting::first();
-        if (!$siteSetting) {
+        if (! $siteSetting) {
             $siteSetting = SiteSetting::create([
                 'about_us' => 'Selamat datang di layanan kami.',
                 'terms_conditions' => 'Syarat dan ketentuan berlaku.',
-                'connection_mode' => 'auto'
+                'connection_mode' => 'auto',
             ]);
         }
-        
+
         // 3. Cek Status Koneksi
         $isConnected = $this->mikrotik->isConnected();
 
@@ -49,15 +49,15 @@ class PppoeController extends Controller
         }
 
         // Jika belum ada settingan sama sekali
-        if (!$routerInfo) {
+        if (! $routerInfo) {
             return view('pppoe.index', [
                 'siteSetting' => $siteSetting,
-                'error' => 'Konfigurasi Router belum diatur. Silakan ke menu Pengaturan -> Konfigurasi Mikrotik.'
+                'error' => 'Konfigurasi Router belum diatur. Silakan ke menu Pengaturan -> Konfigurasi Mikrotik.',
             ]);
         }
 
         // Jika setting ada tapi Gagal Konek
-        if (!$isConnected) {
+        if (! $isConnected) {
             $totalUser = (clone $customerQuery)->count();
             $onlineUser = (clone $customerQuery)->where('is_active', true)->count();
             $offlineUser = $totalUser - $onlineUser;
@@ -71,7 +71,7 @@ class PppoeController extends Controller
                 'onlineUser' => $onlineUser,
                 'offlineUser' => $offlineUser,
                 'siteSetting' => $siteSetting,
-                'error' => "Gagal terhubung ke Mikrotik ({$routerInfo->host}:{$routerInfo->port}). Cek koneksi/VPN."
+                'error' => "Gagal terhubung ke Mikrotik ({$routerInfo->host}:{$routerInfo->port}). Cek koneksi/VPN.",
             ]);
         }
 
@@ -107,7 +107,7 @@ class PppoeController extends Controller
                 'onlineUser' => $onlineUser,
                 'offlineUser' => $offlineUser,
                 'siteSetting' => $siteSetting,
-                'error' => null
+                'error' => null,
             ]);
 
         } catch (\Exception $e) {
@@ -124,7 +124,7 @@ class PppoeController extends Controller
                 'onlineUser' => $onlineUser,
                 'offlineUser' => $offlineUser,
                 'siteSetting' => $siteSetting,
-                'error' => 'Terjadi kesalahan: ' . $e->getMessage()
+                'error' => 'Terjadi kesalahan: '.$e->getMessage(),
             ]);
         }
     }
@@ -135,11 +135,20 @@ class PppoeController extends Controller
         // ... kode lama ...
         $request->validate(['username' => 'required']);
         try {
+            // Pastikan username adalah pelanggan milik tenant yang login.
+            $owned = Customer::where('pppoe_username', $request->username)->exists();
+            if (! auth()->user()->isSuperAdmin() && ! $owned) {
+                abort(403, 'Akses ditolak.');
+            }
+
             $status = $this->mikrotik->kickUser($request->username);
-            if ($status) return back()->with('success', "User {$request->username} berhasil diputus (Kick).");
-            else return back()->with('warning', "User {$request->username} tidak sedang online.");
+            if ($status) {
+                return back()->with('success', "User {$request->username} berhasil diputus (Kick).");
+            } else {
+                return back()->with('warning', "User {$request->username} tidak sedang online.");
+            }
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal melakukan kick: ' . $e->getMessage());
+            return back()->with('error', 'Gagal melakukan kick: '.$e->getMessage());
         }
     }
 
@@ -148,6 +157,11 @@ class PppoeController extends Controller
         // ... kode lama ...
         $request->validate(['username' => 'required', 'action' => 'required|in:enable,disable']);
         try {
+            $owned = Customer::where('pppoe_username', $request->username)->exists();
+            if (! auth()->user()->isSuperAdmin() && ! $owned) {
+                abort(403, 'Akses ditolak.');
+            }
+
             if ($request->action === 'disable') {
                 $this->mikrotik->setSecretStatus($request->username, 'disabled');
                 $this->mikrotik->kickUser($request->username);
@@ -156,9 +170,10 @@ class PppoeController extends Controller
                 $this->mikrotik->setSecretStatus($request->username, 'enabled');
                 $msg = "User {$request->username} diaktifkan.";
             }
+
             return back()->with('success', $msg);
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal: ' . $e->getMessage());
+            return back()->with('error', 'Gagal: '.$e->getMessage());
         }
     }
 }

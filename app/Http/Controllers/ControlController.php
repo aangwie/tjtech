@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\LoginLog;
 use App\Models\CronLog;
+use App\Models\LoginLog;
 use App\Models\SiteSetting;
-use Illuminate\Http\Request;
 
 class ControlController extends Controller
 {
@@ -21,12 +20,14 @@ class ControlController extends Controller
     public function clearLoginLogs()
     {
         LoginLog::truncate();
+
         return back()->with('success', 'Log login berhasil dibersihkan.');
     }
 
     public function clearCronLogs()
     {
         CronLog::truncate();
+
         return back()->with('success', 'Log cronjob berhasil dibersihkan.');
     }
 }

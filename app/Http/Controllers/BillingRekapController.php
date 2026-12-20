@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BalanceTopup;
+use App\Models\BillingPayment;
 use App\Models\Customer;
 use App\Models\Invoice;
-use App\Models\BillingPayment;
-use App\Models\BalanceTopup;
+use App\Models\TabelKomisi;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class BillingRekapController extends Controller
 {
@@ -67,6 +69,7 @@ class BillingRekapController extends Controller
         // Kurang Bayar (outstanding dari invoice unpaid periode ini)
         $periodUnderpayment = $invoices->where('status', 'unpaid')->sum(function ($inv) {
             $price = $inv->price > 0 ? $inv->price : ($inv->customer->monthly_price ?? 0);
+
             return max(0, $price - (float) $inv->amount_paid);
         });
 
@@ -96,6 +99,7 @@ class BillingRekapController extends Controller
         $allUnpaidInvoices = $allUnpaidQuery->get();
         $grandTotalTagihan = $allUnpaidInvoices->sum(function ($inv) {
             $price = $inv->price > 0 ? $inv->price : ($inv->customer->monthly_price ?? 0);
+
             return max(0, $price - (float) $inv->amount_paid);
         });
 
@@ -122,7 +126,7 @@ class BillingRekapController extends Controller
         // (method = 'balance' atau 'auto_balance', atau balance_used > 0)
         $balancePaymentQuery = BillingPayment::where(function ($q) {
             $q->whereIn('method', ['balance', 'auto_balance'])
-              ->orWhere('balance_used', '>', 0);
+                ->orWhere('balance_used', '>', 0);
         });
         if ($user->role == 'operator') {
             $balancePaymentQuery->whereHas('invoice.customer', function ($q) use ($user) {
@@ -142,13 +146,13 @@ class BillingRekapController extends Controller
         $grandTotalDibayarSaldo = (float) $balancePaymentQuery->sum('balance_used')
             + (float) BillingPayment::whereIn('method', ['balance', 'auto_balance'])
                 ->when($user->role == 'operator', function ($q) use ($user) {
-                    $q->whereHas('invoice.customer', fn($q2) => $q2->where('operator_id', $user->id));
+                    $q->whereHas('invoice.customer', fn ($q2) => $q2->where('operator_id', $user->id));
                 })
                 ->when($user->role == 'superadmin' && $selectedAdminId, function ($q) use ($selectedAdminId) {
-                    $q->whereHas('invoice.customer', fn($q2) => $q2->where('admin_id', $selectedAdminId));
+                    $q->whereHas('invoice.customer', fn ($q2) => $q2->where('admin_id', $selectedAdminId));
                 })
                 ->when($selectedOperatorId && in_array($user->role, ['admin', 'superadmin']), function ($q) use ($selectedOperatorId) {
-                    $q->whereHas('invoice.customer', fn($q2) => $q2->where('operator_id', $selectedOperatorId));
+                    $q->whereHas('invoice.customer', fn ($q2) => $q2->where('operator_id', $selectedOperatorId));
                 })
                 ->where('balance_used', 0)
                 ->sum('amount');
@@ -199,7 +203,7 @@ class BillingRekapController extends Controller
     public function topUpBalance(Request $request)
     {
         $user = Auth::user();
-        if (!in_array($user->role, ['admin', 'superadmin'])) {
+        if (! in_array($user->role, ['admin', 'superadmin'])) {
             return response()->json(['status' => false, 'message' => 'Hanya Admin yang dapat melakukan top-up saldo.'], 403);
         }
 
@@ -210,30 +214,36 @@ class BillingRekapController extends Controller
 
         $customer = Customer::findOrFail($request->customer_id);
 
-        // Permission check
+        // Permission check: admin hanya pelanggannya; superadmin bebas.
         if ($user->role == 'admin' && $customer->admin_id != $user->id) {
             return response()->json(['status' => false, 'message' => 'Anda tidak berhak mengubah saldo pelanggan ini.'], 403);
         }
 
         $balanceBefore = (float) $customer->balance;
-        $customer->balance += $request->amount;
-        $customer->save();
 
-        // Record top-up history
-        \App\Models\BalanceTopup::create([
-            'customer_id' => $customer->id,
-            'admin_id' => $user->id,
-            'amount' => $request->amount,
-            'balance_before' => $balanceBefore,
-            'balance_after' => (float) $customer->balance,
-            'notes' => $request->input('notes', null),
-        ]);
+        DB::transaction(function () use ($customer, $request, $balanceBefore, $user) {
+            $locked = Customer::lockForUpdate()->findOrFail($customer->id);
+            $locked->balance = (float) $locked->balance + (float) $request->amount;
+            $locked->save();
+
+            // Record top-up history
+            BalanceTopup::create([
+                'customer_id' => $locked->id,
+                'admin_id' => $user->id,
+                'amount' => $request->amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => (float) $locked->balance,
+                'notes' => $request->input('notes', null),
+            ]);
+        });
+
+        $customer->refresh();
 
         return response()->json([
             'status' => true,
-            'message' => 'Saldo berhasil ditambahkan. Saldo baru: Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'message' => 'Saldo berhasil ditambahkan. Saldo baru: Rp '.number_format($customer->balance, 0, ',', '.'),
             'new_balance' => (float) $customer->balance,
-            'new_balance_formatted' => 'Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'new_balance_formatted' => 'Rp '.number_format($customer->balance, 0, ',', '.'),
         ]);
     }
 
@@ -243,7 +253,7 @@ class BillingRekapController extends Controller
     public function updateBalance(Request $request)
     {
         $user = Auth::user();
-        if (!in_array($user->role, ['admin', 'superadmin'])) {
+        if (! in_array($user->role, ['admin', 'superadmin'])) {
             return response()->json(['status' => false, 'message' => 'Hanya Admin yang dapat mengubah saldo.'], 403);
         }
 
@@ -258,12 +268,17 @@ class BillingRekapController extends Controller
             return response()->json(['status' => false, 'message' => 'Anda tidak berhak mengubah saldo pelanggan ini.'], 403);
         }
 
-        $customer->balance = $request->balance;
-        $customer->save();
+        DB::transaction(function () use ($customer, $request) {
+            $locked = Customer::lockForUpdate()->findOrFail($customer->id);
+            $locked->balance = $request->balance;
+            $locked->save();
+        });
+
+        $customer->refresh();
 
         return response()->json([
             'status' => true,
-            'message' => 'Saldo berhasil diubah menjadi: Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'message' => 'Saldo berhasil diubah menjadi: Rp '.number_format($customer->balance, 0, ',', '.'),
         ]);
     }
 
@@ -286,7 +301,7 @@ class BillingRekapController extends Controller
         $operatorIds = $operators->pluck('id')->toArray();
 
         $periodInvoices = collect();
-        if (!empty($operatorIds)) {
+        if (! empty($operatorIds)) {
             $periodInvoices = Invoice::with('customer')
                 ->whereMonth('due_date', $month)
                 ->whereYear('due_date', $year)
@@ -312,7 +327,7 @@ class BillingRekapController extends Controller
 
         foreach ($manualPayments as $payment) {
             $operatorId = $invoiceToOperator[$payment->invoice_id] ?? null;
-            if (!$operatorId) {
+            if (! $operatorId) {
                 continue;
             }
 
@@ -326,7 +341,7 @@ class BillingRekapController extends Controller
         $operatorData = [];
 
         // Ambil komisi yang sudah tersimpan untuk periode ini
-        $komisiMap = \App\Models\TabelKomisi::whereIn('operator_id', $operatorIds)
+        $komisiMap = TabelKomisi::whereIn('operator_id', $operatorIds)
             ->where('month', $month)
             ->where('year', $year)
             ->get()
@@ -375,4 +390,3 @@ class BillingRekapController extends Controller
         ));
     }
 }
-

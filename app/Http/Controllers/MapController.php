@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Services\MikrotikService;
-use Illuminate\Http\Request;
 
 class MapController extends Controller
 {
@@ -35,10 +34,10 @@ class MapController extends Controller
         }
 
         // 3. Format Data untuk Map (GeoJSON like)
-        $mapData = $customers->map(function($c) use ($onlineUsers) {
+        $mapData = $customers->map(function ($c) use ($onlineUsers) {
             // Cek apakah user ini ada di daftar online mikrotik?
             $isOnline = $onlineUsers->has($c->pppoe_username);
-            
+
             return [
                 'name' => $c->name,
                 'username' => $c->pppoe_username,

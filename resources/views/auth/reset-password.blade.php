@@ -99,8 +99,13 @@
                                 <i class="fas fa-lock text-slate-400 sm:text-sm"></i>
                             </div>
                             <input id="password" name="password" type="password" required
-                                class="block w-full rounded-lg border-0 py-2.5 pl-10 text-slate-900 dark:text-white dark:bg-slate-700/50 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-[#352f99] sm:text-sm"
+                                class="block w-full rounded-lg border-0 py-2.5 pl-10 pr-10 text-slate-900 dark:text-white dark:bg-slate-700/50 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-[#352f99] sm:text-sm"
                                 placeholder="••••••">
+                            <button type="button" data-toggle-password="password"
+                                aria-label="Tampilkan password" title="Tampilkan password"
+                                class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                <i class="fas fa-eye sm:text-sm"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -113,8 +118,13 @@
                                 <i class="fas fa-check-double text-slate-400 sm:text-sm"></i>
                             </div>
                             <input id="password_confirmation" name="password_confirmation" type="password" required
-                                class="block w-full rounded-lg border-0 py-2.5 pl-10 text-slate-900 dark:text-white dark:bg-slate-700/50 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-[#352f99] sm:text-sm"
+                                class="block w-full rounded-lg border-0 py-2.5 pl-10 pr-10 text-slate-900 dark:text-white dark:bg-slate-700/50 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-[#352f99] sm:text-sm"
                                 placeholder="••••••">
+                            <button type="button" data-toggle-password="password_confirmation"
+                                aria-label="Tampilkan password" title="Tampilkan password"
+                                class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                <i class="fas fa-eye sm:text-sm"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -128,6 +138,7 @@
             </div>
         </div>
     </div>
+    @include('partials.password-toggle-script')
 </body>
 
 </html>

@@ -10,7 +10,7 @@ return new class extends Migration
     {
         // LANGKAH 1: Pastikan kolom address dibuat DULUAN
         Schema::table('customers', function (Blueprint $table) {
-            if (!Schema::hasColumn('customers', 'address')) {
+            if (! Schema::hasColumn('customers', 'address')) {
                 $table->text('address')->nullable()->after('name');
             }
         });
@@ -18,10 +18,10 @@ return new class extends Migration
         // LANGKAH 2: Baru buat kolom latitude & longitude setelahnya
         Schema::table('customers', function (Blueprint $table) {
             // Cek agar tidak error jika dijalankan ulang
-            if (!Schema::hasColumn('customers', 'latitude')) {
+            if (! Schema::hasColumn('customers', 'latitude')) {
                 $table->string('latitude')->nullable()->after('address');
             }
-            if (!Schema::hasColumn('customers', 'longitude')) {
+            if (! Schema::hasColumn('customers', 'longitude')) {
                 $table->string('longitude')->nullable()->after('latitude');
             }
         });

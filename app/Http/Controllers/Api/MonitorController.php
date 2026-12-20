@@ -110,7 +110,7 @@ class MonitorController extends ApiController
                 $mikrotik = app(MikrotikService::class);
                 $mikrotik->setAdminId($ownerId);
 
-                if (!$mikrotik->isConnected()) {
+                if (! $mikrotik->isConnected()) {
                     return $result;
                 }
 
@@ -134,7 +134,7 @@ class MonitorController extends ApiController
      */
     private function pppoeItems($user, array $data): array
     {
-        if (!$data['connected']) {
+        if (! $data['connected']) {
             return [];
         }
 
@@ -144,7 +144,7 @@ class MonitorController extends ApiController
         $activeByName = [];
 
         foreach ($data['active'] as $session) {
-            if (is_array($session) && !empty($session['name'])) {
+            if (is_array($session) && ! empty($session['name'])) {
                 $activeByName[(string) $session['name']] = $session;
             }
         }
@@ -200,7 +200,7 @@ class MonitorController extends ApiController
         $map = [];
 
         foreach ($secrets as $secret) {
-            if (!is_array($secret)) {
+            if (! is_array($secret)) {
                 continue;
             }
 
@@ -219,7 +219,7 @@ class MonitorController extends ApiController
         $items = [];
 
         foreach ($leases as $lease) {
-            if (!is_array($lease)) {
+            if (! is_array($lease)) {
                 continue;
             }
 
@@ -247,7 +247,7 @@ class MonitorController extends ApiController
         $items = [];
 
         foreach ($users as $user) {
-            if (!is_array($user)) {
+            if (! is_array($user)) {
                 continue;
             }
 
@@ -274,7 +274,7 @@ class MonitorController extends ApiController
         $items = [];
 
         foreach ($queues as $queue) {
-            if (!is_array($queue)) {
+            if (! is_array($queue)) {
                 continue;
             }
 

@@ -6,7 +6,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-//use Laravel\Sanctum\HasApiTokens;
+
+// use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
@@ -21,6 +22,8 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'api_token',
+        'activation_token',
     ];
 
     protected $casts = [
@@ -31,7 +34,9 @@ class User extends Authenticatable
 
     // Constants for Roles
     const ROLE_SUPERADMIN = 'superadmin';
+
     const ROLE_ADMIN = 'admin';
+
     const ROLE_OPERATOR = 'operator';
 
     // Helper Methods

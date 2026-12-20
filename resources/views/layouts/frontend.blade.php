@@ -162,6 +162,7 @@
         </div>
     </footer>
     @stack('scripts')
+    @include('partials.password-toggle-script')
 </body>
 
 </html>

@@ -25,8 +25,10 @@ class StatsController extends ApiController
         $total = (clone $query)->count();
 
         $tenantId = $this->routerOwnerId($user);
+        $roleKey = (int) $user->id.':'.($user->role ?? 'user');
 
-        $cacheKey = "api_connection_stats:{$tenantId}";
+        // Cache key menyertakan identitas user/role agar operator tidak menerima cache admin.
+        $cacheKey = "api_connection_stats:{$tenantId}:{$roleKey}";
 
         $stats = Cache::remember($cacheKey, 60, function () use ($query) {
             $routerConnected = false;
@@ -75,7 +77,7 @@ class StatsController extends ApiController
             'connected_customers' => $online,
             'disconnected_customers' => max(0, $total - $online),
             'router_connected' => (bool) ($stats['router_connected'] ?? false),
-            'source' => !empty($stats['router_connected']) ? 'router' : 'database',
+            'source' => ! empty($stats['router_connected']) ? 'router' : 'database',
         ], 'Statistik koneksi pelanggan dimuat.');
     }
 }

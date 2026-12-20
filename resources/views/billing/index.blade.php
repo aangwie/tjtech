@@ -883,7 +883,7 @@
                             {{ $c->id }}: {
                             balance: {{ (float) $c->balance }},
                             price: {{ (float) $c->monthly_price }},
-                            arrears: {!! json_encode($allArrearsMap[$c->id] ?? []) !!}
+                            arrears: @json($allArrearsMap[$c->id] ?? [])
                         },
                     @endforeach
                     };
@@ -1030,23 +1030,23 @@
                             const data = await res.json();
                             if (data.status === 'created') {
                                 created++;
-                                log.append(`<li><span class="text-green-500">[OK]</span> ${customer.name}: Tagihan dibuat.</li>`);
+                                log.append(`<li><span class="text-green-500">[OK]</span> ${escapeHtml(customer.name)}: Tagihan dibuat.</li>`);
                             } else if (data.status === 'auto_paid') {
                                 created++;
-                                log.append(`<li><span class="text-emerald-500">[AUTO LUNAS]</span> ${customer.name}: Tagihan dibuat & lunas otomatis dari saldo.${data.message || ''}</li>`);
+                                log.append(`<li><span class="text-emerald-500">[AUTO LUNAS]</span> ${escapeHtml(customer.name)}: Tagihan dibuat & lunas otomatis dari saldo.${escapeHtml(data.message || '')}</li>`);
                             } else if (data.status === 'partial_balance') {
                                 created++;
-                                log.append(`<li><span class="text-amber-500">[SALDO TERPAKAI]</span> ${customer.name}: Tagihan dibuat.${data.message || ''}</li>`);
+                                log.append(`<li><span class="text-amber-500">[SALDO TERPAKAI]</span> ${escapeHtml(customer.name)}: Tagihan dibuat.${escapeHtml(data.message || '')}</li>`);
                             } else if (data.status === 'skipped') {
                                 skipped++;
-                                log.append(`<li><span class="text-slate-400">[SKIP]</span> ${customer.name}: Sudah ada tagihan.</li>`);
+                                log.append(`<li><span class="text-slate-400">[SKIP]</span> ${escapeHtml(customer.name)}: Sudah ada tagihan.</li>`);
                             } else {
                                 error++;
-                                log.append(`<li><span class="text-red-500">[ERR]</span> ${customer.name}: ${data.message || 'Gagal memproses.'}</li>`);
+                                log.append(`<li><span class="text-red-500">[ERR]</span> ${escapeHtml(customer.name)}: ${escapeHtml(data.message || 'Gagal memproses.')}</li>`);
                             }
                         } catch (e) {
                             error++;
-                            log.append(`<li><span class="text-red-500">[ERR]</span> ${customer.name}: Error koneksi.</li>`);
+                            log.append(`<li><span class="text-red-500">[ERR]</span> ${escapeHtml(customer.name)}: Error koneksi.</li>`);
                         }
 
                         // Auto scroll log
@@ -1059,7 +1059,7 @@
                     $('#genSummaryText').text(`Selesai: ${created} dibuat, ${skipped} dilewati, ${error} gagal.`);
 
                 } catch (err) {
-                    log.append(`<li><span class="text-red-500">[FATAL]</span> Sistem error: ${err.message}</li>`);
+                    log.append(`<li><span class="text-red-500">[FATAL]</span> Sistem error: ${escapeHtml(err.message)}</li>`);
                     $('#genStatusText').text('Gagal!');
                     $('#btnCancelGen').show();
                 }
@@ -1100,13 +1100,13 @@
 
                         if (data.status === 'success') {
                             success++;
-                            log.append(`<li><span class="text-green-500">[OK]</span> ${data.customer}: Lunas.</li>`);
+                            log.append(`<li><span class="text-green-500">[OK]</span> ${escapeHtml(data.customer)}: Lunas.</li>`);
                         } else if (data.status === 'skipped') {
                             skipped++;
-                            log.append(`<li><span class="text-yellow-500">[SKIP]</span> ${data.customer}: Sudah lunas.</li>`);
+                            log.append(`<li><span class="text-yellow-500">[SKIP]</span> ${escapeHtml(data.customer)}: Sudah lunas.</li>`);
                         } else {
                             error++;
-                            log.append(`<li><span class="text-red-500">[ERR]</span> ${data.customer || 'Unknown'}: ${data.message}</li>`);
+                            log.append(`<li><span class="text-red-500">[ERR]</span> ${escapeHtml(data.customer || 'Unknown')}: ${escapeHtml(data.message)}</li>`);
                         }
 
                     } catch (e) {
@@ -1514,6 +1514,17 @@
                         });
                     }
 
+            // Escape HTML agar nama pelanggan (input admin) tidak bisa jadi stored XSS.
+            function escapeHtml(str) {
+                if (str === null || str === undefined) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
             // ========== DETAIL PEMBAYARAN ==========
             function openPaymentDetail(invoiceId) {
                 Swal.fire({ title: 'Memuat...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -1569,7 +1580,7 @@
                                 case 'manual': methodBadge = '<span class="inline-flex items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">Manual</span>'; break;
                                 case 'balance': methodBadge = '<span class="inline-flex items-center rounded-full bg-cyan-100 px-1.5 py-0.5 text-[10px] font-medium text-cyan-700">Saldo</span>'; break;
                                 case 'auto_balance': methodBadge = '<span class="inline-flex items-center rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">Auto</span>'; break;
-                                default: methodBadge = `<span class="text-[10px]">${p.method_label}</span>`;
+                                default: methodBadge = `<span class="text-[10px]">${escapeHtml(p.method_label)}</span>`;
                             }
 
                             tableRows += `
@@ -1578,7 +1589,7 @@
                                             <td class="py-2 px-2 text-[11px] font-medium">${amountDisplay}${excessBadge}</td>
                                             <td class="py-2 px-2 text-center">${methodBadge}</td>
                                             <td class="py-2 px-2 text-[11px] font-semibold ${p.remaining > 0 ? 'text-orange-600' : 'text-green-600'}">${p.remaining_formatted}</td>
-                                            <td class="py-2 px-2 text-[10px] text-gray-400">${p.admin_name}</td>
+                                            <td class="py-2 px-2 text-[10px] text-gray-400">${escapeHtml(p.admin_name)}</td>
                                             <td class="py-2 px-2 text-center">
                                                 <button type="button" onclick="cancelSinglePayment(${p.id}, ${invoiceId})"
                                                     class="text-red-500 hover:text-red-700 hover:bg-red-50 rounded p-1 transition-colors text-[11px]"
@@ -1615,7 +1626,7 @@
                                 <div class="text-left">
                                     <div class="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200 text-sm">
                                         <div class="flex justify-between items-center mb-2">
-                                            <span class="font-semibold text-gray-700">${data.customer_name}</span>
+                                            <span class="font-semibold text-gray-700">${escapeHtml(data.customer_name)}</span>
                                             ${statusBadge}
                                         </div>
                                         ${carriedHtml}

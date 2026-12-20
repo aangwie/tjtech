@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\SiteSetting;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -11,7 +12,7 @@ class ForceConnectionMode
     /**
      * Handle an incoming request.
      *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * @param  Closure(Request): (Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
@@ -21,19 +22,19 @@ class ForceConnectionMode
             app()->runningInConsole()
             || $request->ajax()
             || $request->is('payment/webhook*')
-            || !$request->isMethodSafe()
+            || ! $request->isMethodSafe()
         ) {
             return $next($request);
         }
 
         try {
-            $setting = \App\Models\SiteSetting::first();
+            $setting = SiteSetting::first();
             if ($setting) {
                 // Only force HTTPS if NOT on local environment
-                if ($setting->connection_mode === 'https' && !$request->secure() && !app()->isLocal()) {
+                if ($setting->connection_mode === 'https' && ! $request->secure() && ! app()->isLocal()) {
                     return redirect()->secure($request->getRequestUri());
                 } elseif ($setting->connection_mode === 'http' && $request->secure()) {
-                    return redirect()->to('http://' . $request->getHttpHost() . $request->getRequestUri());
+                    return redirect()->to('http://'.$request->getHttpHost().$request->getRequestUri());
                 }
             }
         } catch (\Exception $e) {

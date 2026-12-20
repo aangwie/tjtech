@@ -2,9 +2,8 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
 use App\Traits\BelongsToTenant;
+use Illuminate\Database\Eloquent\Model;
 
 class RouterSetting extends Model
 {
@@ -12,6 +11,6 @@ class RouterSetting extends Model
 
     // Sesuaikan dengan nama tabel asli kamu
     protected $table = 'router_settings';
-    protected $guarded = ['id'];
 
+    protected $guarded = ['id'];
 }

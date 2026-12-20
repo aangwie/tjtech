@@ -10,6 +10,7 @@ class PaymentSettingController extends Controller
     public function index()
     {
         $setting = PaymentSetting::firstOrCreate([], ['provider' => 'xendit']);
+
         return view('superadmin.settings.payment', compact('setting'));
     }
 

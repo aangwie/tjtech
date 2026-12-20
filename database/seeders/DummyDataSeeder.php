@@ -2,10 +2,10 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\Customer;
 use App\Models\Invoice;
 use Carbon\Carbon;
+use Illuminate\Database\Seeder;
 
 class DummyDataSeeder extends Seeder
 {
@@ -26,7 +26,7 @@ class DummyDataSeeder extends Seeder
             'due_date' => Carbon::now()->subDays(5), // Jatuh tempo 5 hari lalu
             'status' => 'unpaid',
         ]);
-        
+
         $this->command->info('Data dummy berhasil dibuat!');
     }
 }

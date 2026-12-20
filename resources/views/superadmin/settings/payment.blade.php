@@ -62,9 +62,15 @@
                             <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                                 <i class="fas fa-key"></i>
                             </span>
-                            <input type="password" name="xendit_api_key" value="{{ $setting->xendit_api_key }}"
-                                class="block w-full pl-10 pr-4 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
+                            <input type="password" name="xendit_api_key" id="xendit_api_key"
+                                value="{{ $setting->xendit_api_key }}"
+                                class="block w-full pl-10 pr-10 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
                                 placeholder="xnd_development_...">
+                            <button type="button" data-toggle-password="xendit_api_key"
+                                aria-label="Tampilkan password" title="Tampilkan password"
+                                class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                <i class="fas fa-eye text-sm"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -75,9 +81,15 @@
                             <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                                 <i class="fas fa-shield-alt"></i>
                             </span>
-                            <input type="text" name="xendit_callback_token" value="{{ $setting->xendit_callback_token }}"
-                                class="block w-full pl-10 pr-4 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
+                            <input type="password" name="xendit_callback_token" id="xendit_callback_token"
+                                value="{{ $setting->xendit_callback_token }}"
+                                class="block w-full pl-10 pr-10 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
                                 placeholder="Token dari Xendit Settings">
+                            <button type="button" data-toggle-password="xendit_callback_token"
+                                aria-label="Tampilkan token" title="Tampilkan token"
+                                class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                <i class="fas fa-eye text-sm"></i>
+                            </button>
                         </div>
                     </div>
 
@@ -100,10 +112,15 @@
                                 <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                                     <i class="fas fa-lock"></i>
                                 </span>
-                                <input type="password" name="midtrans_server_key"
+                                <input type="password" name="midtrans_server_key" id="midtrans_server_key"
                                     value="{{ $setting->midtrans_server_key }}"
-                                    class="block w-full pl-10 pr-4 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
+                                    class="block w-full pl-10 pr-10 py-2.5 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all"
                                     placeholder="SB-Mid-server-...">
+                                <button type="button" data-toggle-password="midtrans_server_key"
+                                    aria-label="Tampilkan password" title="Tampilkan password"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                    <i class="fas fa-eye text-sm"></i>
+                                </button>
                             </div>
                         </div>
                         <div>

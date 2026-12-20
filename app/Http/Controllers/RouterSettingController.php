@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Plan;
 use App\Models\RouterSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-
-use App\Models\Plan;
 
 class RouterSettingController extends Controller
 {
@@ -30,6 +29,7 @@ class RouterSettingController extends Controller
 
         $routers = $query->with('admin')->get(); // Eager load admin info
         $plans = Plan::all();
+
         return view('router.index', compact('routers', 'plans', 'ownership'));
     }
 
@@ -38,23 +38,23 @@ class RouterSettingController extends Controller
     {
         $user = auth()->user();
         // Superadmin bypasses plan and activation checks
-        if (!$user->isSuperAdmin()) {
+        if (! $user->isSuperAdmin()) {
             $plan = $user->plan;
             // Jika tidak punya paket (null), kita beri default limit atau paksa punya?
             // Untuk amannya, jika null asumsikan starter (tapi lebih baik dibuat via seeder/default)
-            if (!$plan) {
+            if (! $plan) {
                 return back()->with('error', 'Silakan hubungi Superadmin untuk aktivasi paket layanan Anda.');
             }
 
-            if (!$request->id) { // Jika INSERT baru
+            if (! $request->id) { // Jika INSERT baru
                 $currentCount = RouterSetting::count();
                 if ($currentCount >= $plan->max_routers) {
-                    return back()->with('error', "Limit Router Tercapai! Paket Anda (" . $plan->name . ") hanya mendukung maksimal " . $plan->max_routers . " router.");
+                    return back()->with('error', 'Limit Router Tercapai! Paket Anda ('.$plan->name.') hanya mendukung maksimal '.$plan->max_routers.' router.');
                 }
             }
 
             // Restriction: Only activated users can add routers
-            if (!$request->id && !$user->is_activated) {
+            if (! $request->id && ! $user->is_activated) {
                 return back()->with('error', 'Akun Admin Anda belum diaktifkan oleh Superadmin untuk menambah router.');
             }
         }
@@ -77,8 +77,8 @@ class RouterSettingController extends Controller
             $router->update($data);
 
             // Bust cache
-            Cache::forget('mikrotik_status_' . $router->id);
-            Cache::forget('mikrotik_profiles_' . $router->id);
+            Cache::forget('mikrotik_status_'.$router->id);
+            Cache::forget('mikrotik_profiles_'.$router->id);
 
             $msg = 'Konfigurasi berhasil diperbarui.';
         } else {
@@ -105,8 +105,8 @@ class RouterSettingController extends Controller
         $router->update(['is_active' => true]);
 
         // Bust cache for the newly activated router to force a fresh connection attempt
-        Cache::forget('mikrotik_status_' . $id);
-        Cache::forget('mikrotik_profiles_' . $id);
+        Cache::forget('mikrotik_status_'.$id);
+        Cache::forget('mikrotik_profiles_'.$id);
 
         return back()->with('success', "Berhasil beralih ke router: {$router->label} ({$router->host})");
     }
@@ -121,10 +121,11 @@ class RouterSettingController extends Controller
         }
 
         // Bust cache
-        Cache::forget('mikrotik_status_' . $id);
-        Cache::forget('mikrotik_profiles_' . $id);
+        Cache::forget('mikrotik_status_'.$id);
+        Cache::forget('mikrotik_profiles_'.$id);
 
         $router->delete();
+
         return back()->with('success', 'Data konfigurasi router dihapus.');
     }
 }

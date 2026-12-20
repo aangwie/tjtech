@@ -10,7 +10,7 @@ class DeviceRelationController extends Controller
 {
     public function index()
     {
-        // Get all source relations grouped by source_id
+        // Get all source relations grouped by source_id (TenantScope memfilter otomatis)
         $relationsGrouped = DeviceRelation::with(['source', 'target'])
             ->get()
             ->groupBy('source_id');
@@ -27,11 +27,17 @@ class DeviceRelationController extends Controller
         $request->validate([
             'source_id' => 'required|exists:devices,id',
             'target_ids' => 'required|array',
-            'target_ids.*' => 'exists:devices,id'
+            'target_ids.*' => 'exists:devices,id',
         ]);
 
         $source_id = $request->source_id;
         $target_ids = $request->target_ids;
+
+        // Pastikan seluruh device yang dipilih milik tenant yang sama.
+        $allowedCount = Device::whereIn('id', array_merge([$source_id], $target_ids))->count();
+        if ($allowedCount !== count(array_unique(array_merge([$source_id], $target_ids)))) {
+            abort(403, 'Perangkat tidak ditemukan atau bukan milik Anda.');
+        }
 
         // Ensure source_id is not in target_ids
         if (in_array($source_id, $target_ids)) {
@@ -41,7 +47,7 @@ class DeviceRelationController extends Controller
         foreach ($target_ids as $target_id) {
             DeviceRelation::firstOrCreate([
                 'source_id' => $source_id,
-                'target_id' => $target_id
+                'target_id' => $target_id,
             ]);
         }
 
@@ -52,10 +58,16 @@ class DeviceRelationController extends Controller
     {
         $request->validate([
             'target_ids' => 'nullable|array',
-            'target_ids.*' => 'exists:devices,id'
+            'target_ids.*' => 'exists:devices,id',
         ]);
 
         $target_ids = $request->target_ids ?? [];
+
+        // Pastikan source & target milik tenant.
+        $allIds = array_unique(array_merge([$source_id], $target_ids));
+        if (Device::whereIn('id', $allIds)->count() !== count($allIds)) {
+            abort(403, 'Perangkat tidak ditemukan atau bukan milik Anda.');
+        }
 
         // Ensure source_id is not in target_ids
         if (in_array($source_id, $target_ids)) {
@@ -69,7 +81,7 @@ class DeviceRelationController extends Controller
         foreach ($target_ids as $target_id) {
             DeviceRelation::create([
                 'source_id' => $source_id,
-                'target_id' => $target_id
+                'target_id' => $target_id,
             ]);
         }
 
@@ -79,6 +91,7 @@ class DeviceRelationController extends Controller
     public function destroy($source_id)
     {
         DeviceRelation::where('source_id', $source_id)->delete();
+
         return back()->with('success', 'Relasi perangkat berhasil dihapus.');
     }
 }

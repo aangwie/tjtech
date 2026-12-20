@@ -19,7 +19,7 @@ return new class extends Migration
 
             $table->foreign('source_id')->references('id')->on('devices')->onDelete('cascade');
             $table->foreign('target_id')->references('id')->on('devices')->onDelete('cascade');
-            
+
             // Prevent duplicate relations
             $table->unique(['source_id', 'target_id']);
         });

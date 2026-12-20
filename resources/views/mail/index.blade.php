@@ -99,9 +99,16 @@
                         </div>
                         <div>
                             <label class="block text-sm font-bold text-slate-900 mb-1">SMTP Password</label>
-                            <input type="password" name="mail_password"
-                                class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
-                                value="{{ $setting->mail_password }}" placeholder="••••••••">
+                            <div class="relative">
+                                <input type="password" name="mail_password" id="mail_password"
+                                    class="block w-full rounded-md border-0 py-1.5 pr-10 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
+                                    value="{{ $setting->mail_password }}" placeholder="••••••••">
+                                <button type="button" data-toggle-password="mail_password"
+                                    aria-label="Tampilkan password" title="Tampilkan password"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 focus:outline-none">
+                                    <i class="fas fa-eye sm:text-sm"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
 

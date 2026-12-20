@@ -212,7 +212,14 @@
                 </div>
                 <div class="bg-slate-50 px-6 py-4 border-t border-slate-200">
                     @if($invoice->status == 'paid')
-                        <a href="{{ route('frontend.invoice', $invoice->id) }}" target="_blank"
+                        @php
+                            $invoiceUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                                'frontend.invoice',
+                                now()->addDays(30),
+                                ['id' => $invoice->id]
+                            );
+                        @endphp
+                        <a href="{{ $invoiceUrl }}" target="_blank"
                             class="flex w-full justify-center items-center rounded-lg bg-green-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-500 transition-colors">
                             <i class="fas fa-download mr-2"></i> Download Bukti Pembayaran
                         </a>

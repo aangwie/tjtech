@@ -2,10 +2,11 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
-return new class extends Migration {
+return new class extends Migration
+{
     public function up(): void
     {
         // 1. Modify Role Enum in Users Table
@@ -15,7 +16,7 @@ return new class extends Migration {
         }
 
         Schema::table('users', function (Blueprint $table) {
-            if (!Schema::hasColumn('users', 'parent_id')) {
+            if (! Schema::hasColumn('users', 'parent_id')) {
                 $table->foreignId('parent_id')->nullable()->after('role')->constrained('users')->onDelete('set null');
             }
         });
@@ -24,7 +25,7 @@ return new class extends Migration {
         $tables = ['customers', 'companies', 'router_settings'];
         foreach ($tables as $tableName) {
             Schema::table($tableName, function (Blueprint $table) use ($tableName) {
-                if (!Schema::hasColumn($tableName, 'admin_id')) {
+                if (! Schema::hasColumn($tableName, 'admin_id')) {
                     $table->foreignId('admin_id')->nullable()->after('id')->constrained('users')->onDelete('cascade');
                 }
             });

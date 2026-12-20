@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Device;
 use App\Models\DeviceRelation;
 use App\Services\MikrotikService;
-use Illuminate\Http\Request;
 
 class DeviceMapController extends Controller
 {
@@ -23,7 +22,7 @@ class DeviceMapController extends Controller
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->get();
-            
+
         // Get active users from Mikrotik
         $onlineUsers = collect([]);
         try {
@@ -34,17 +33,18 @@ class DeviceMapController extends Controller
         } catch (\Exception $e) {
             // Ignore error
         }
-        
+
         // Append online status to devices
-        $devices->transform(function($device) use ($onlineUsers) {
+        $devices->transform(function ($device) use ($onlineUsers) {
             if (in_array($device->kategori, ['Router', 'HTB']) && $device->customer) {
                 $device->is_online = $onlineUsers->has($device->customer->pppoe_username);
             } else {
                 $device->is_online = null; // null for non-routers
             }
+
             return $device;
         });
-            
+
         // Get all relations to draw lines
         $relations = DeviceRelation::with(['source', 'target'])->get();
 

@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\CustomersExport;
+use App\Exports\CustomerTemplateExport;
+use App\Imports\CustomersImport;
+use App\Models\BalanceTopup;
+use App\Models\Company;
 use App\Models\Customer;
 use App\Models\User;
 use App\Services\MikrotikService;
-use Illuminate\Http\Request;
-use App\Exports\CustomersExport;
-use App\Imports\CustomersImport;
-use App\Exports\CustomerTemplateExport;
-use Maatwebsite\Excel\Facades\Excel;
+use App\Support\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
-use App\Models\Company;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Facades\Excel;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class CustomerController extends Controller
 {
@@ -38,7 +43,7 @@ class CustomerController extends Controller
 
         $customers = $query->get();
         $operators = User::where('role', 'operator')->get();
-        
+
         $admins = [];
         if ($user->isSuperAdmin()) {
             $admins = User::whereIn('role', ['admin', 'superadmin'])->get();
@@ -70,18 +75,18 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
-        if (!$user->isSuperAdmin()) {
+        if (! $user->isSuperAdmin()) {
             $admin = $user->isAdmin() ? $user : $user->parent;
             $plan = $admin->plan;
 
-            if (!$plan) {
+            if (! $plan) {
                 return back()->with('error', 'Layanan Anda belum diaktifkan (Belum memiliki paket).');
             }
 
-            if (!$request->id) { // New customer
+            if (! $request->id) { // New customer
                 $currentCount = Customer::where('admin_id', $admin->id)->count();
                 if ($currentCount >= $plan->max_customers) {
-                    return back()->with('error', "Limit Pelanggan Tercapai! Paket Anda (" . $plan->name . ") hanya mendukung maksimal " . $plan->max_customers . " pelanggan.");
+                    return back()->with('error', 'Limit Pelanggan Tercapai! Paket Anda ('.$plan->name.') hanya mendukung maksimal '.$plan->max_customers.' pelanggan.');
                 }
             }
         }
@@ -108,7 +113,7 @@ class CustomerController extends Controller
                 'username' => $request->pppoe_username,
                 'password' => $request->pppoe_password,
                 'profile' => $profile,
-                'comment' => $request->name . " (" . $request->internet_number . ")"
+                'comment' => $request->name.' ('.$request->internet_number.')',
             ]);
 
             // 2. Simpan ke Database
@@ -130,13 +135,13 @@ class CustomerController extends Controller
 
             $message = 'Pelanggan berhasil ditambahkan.';
 
-            if (!$mikrotikOk) {
+            if (! $mikrotikOk) {
                 $message .= ' Catatan: data tersimpan di aplikasi, namun gagal sinkron ke Mikrotik (router tidak terhubung).';
             }
 
             return back()->with('success', $message);
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal: ' . $e->getMessage());
+            return back()->with('error', 'Gagal: '.$e->getMessage());
         }
     }
 
@@ -146,7 +151,7 @@ class CustomerController extends Controller
         $customer = Customer::findOrFail($id);
 
         $request->validate([
-            'internet_number' => 'required|string|max:50|unique:customers,internet_number,' . $id,
+            'internet_number' => 'required|string|max:50|unique:customers,internet_number,'.$id,
             'name' => 'required|string|max:255',
             'monthly_price' => 'required|numeric|min:0',
             // Profile boleh kosong; gunakan profile lama jika tidak diubah.
@@ -192,7 +197,7 @@ class CustomerController extends Controller
 
         $message = 'Data pelanggan & Paket Internet (Profile) berhasil diperbarui.';
 
-        if (!$mikrotikOk) {
+        if (! $mikrotikOk) {
             $message .= ' Catatan: data tersimpan di aplikasi, namun gagal sinkron ke Mikrotik (router tidak terhubung).';
         }
 
@@ -205,7 +210,7 @@ class CustomerController extends Controller
         $customer = Customer::findOrFail($id);
 
         try {
-            // Hapus di Mikrotik jika diminta (default true jika dari form lama tanpa flag, 
+            // Hapus di Mikrotik jika diminta (default true jika dari form lama tanpa flag,
             // tapi kita akan ubah workflow di view untuk selalu kirim flag)
             $deleteMikrotik = $request->input('delete_mikrotik', '0') == '1';
 
@@ -217,8 +222,9 @@ class CustomerController extends Controller
             $customer->delete();
 
             $msg = 'Pelanggan dihapus dari database.';
-            if ($deleteMikrotik)
+            if ($deleteMikrotik) {
                 $msg .= ' PPPoE Secret juga dihapus dari Mikrotik.';
+            }
 
             return back()->with('success', $msg);
         } catch (\Exception $e) {
@@ -237,11 +243,12 @@ class CustomerController extends Controller
             $this->mikrotik->setAdminId($adminId);
 
             $secrets = $this->mikrotik->getSecrets();
+
             // Kita hanya butuh data mentahnya untuk dikirim ke JS
             return response()->json([
                 'status' => 'success',
                 'data' => $secrets,
-                'total' => count($secrets)
+                'total' => count($secrets),
             ]);
         } catch (\Exception $e) {
             return response()->json(['status' => 'error', 'message' => $e->getMessage()]);
@@ -251,7 +258,7 @@ class CustomerController extends Controller
     public function syncProcessItem(Request $request)
     {
         $secret = $request->secret;
-        if (!$secret || !isset($secret['name'])) {
+        if (! $secret || ! isset($secret['name'])) {
             return response()->json(['status' => 'error', 'message' => 'Invalid data'], 400);
         }
 
@@ -260,18 +267,18 @@ class CustomerController extends Controller
         $this->mikrotik->setAdminId($adminId);
 
         $routerConfig = $this->mikrotik->getConfig();
-        if (!$routerConfig) {
+        if (! $routerConfig) {
             return response()->json(['status' => 'error', 'message' => 'Tidak ada router aktif yang ditemukan.'], 400);
         }
 
         // Owner of the router setting is the admin for these customers
         $routerOwnerId = $routerConfig->admin_id;
-        if (!$routerOwnerId) {
+        if (! $routerOwnerId) {
             $routerOwnerId = $adminId;
         }
 
         $admin = User::find($routerOwnerId);
-        if (!$admin) {
+        if (! $admin) {
             return response()->json(['status' => 'error', 'message' => 'Admin pemilik router tidak ditemukan.'], 404);
         }
 
@@ -281,9 +288,9 @@ class CustomerController extends Controller
 
         // Check Plan Limit (Total Pelanggan)
         // Hanya cek limit jika pelanggan baru atau akan dipindahkan kepemilikannya ke admin ini
-        $isNewForThisAdmin = !$customer || ($customer->admin_id !== $admin->id);
+        $isNewForThisAdmin = ! $customer || ($customer->admin_id !== $admin->id);
 
-        if (!$admin->isSuperAdmin()) {
+        if (! $admin->isSuperAdmin()) {
             $plan = $admin->plan;
 
             if ($plan && $plan->max_customers > 0 && $isNewForThisAdmin) {
@@ -292,7 +299,7 @@ class CustomerController extends Controller
                     return response()->json([
                         'status' => 'error',
                         'message' => "Limit pelanggan ({$plan->max_customers}) tercapai untuk Admin {$admin->name}. Sinkronisasi dihentikan.",
-                        'stop' => true
+                        'stop' => true,
                     ], 403);
                 }
             }
@@ -305,6 +312,7 @@ class CustomerController extends Controller
                 'pppoe_password' => $secret['password'] ?? '',
                 'profile' => $secret['profile'] ?? 'default',
             ]);
+
             return response()->json(['status' => 'updated', 'name' => $secret['name']]);
         } else {
             // Logic Insert Baru (DIPERBARUI)
@@ -322,7 +330,7 @@ class CustomerController extends Controller
                 'pppoe_password' => $secret['password'] ?? '',
                 'profile' => $secret['profile'] ?? 'default',
                 'monthly_price' => 0,
-                'is_active' => ($secret['disabled'] ?? 'false') == 'false'
+                'is_active' => ($secret['disabled'] ?? 'false') == 'false',
             ]);
 
             return response()->json(['status' => 'created', 'name' => $secret['name']]);
@@ -338,14 +346,15 @@ class CustomerController extends Controller
     public function import(Request $request)
     {
         $request->validate([
-            'file' => 'required|mimes:xlsx,xls,csv'
+            'file' => 'required|mimes:xlsx,xls,csv',
         ]);
 
         try {
             Excel::import(new CustomersImport, $request->file('file'));
+
             return back()->with('success', 'Data pelanggan berhasil diimpor ke Database!');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal impor: ' . $e->getMessage());
+            return back()->with('error', 'Gagal impor: '.$e->getMessage());
         }
     }
 
@@ -358,10 +367,16 @@ class CustomerController extends Controller
     public function destroyAll(Request $request)
     {
         $user = auth()->user();
-        $query = Customer::query();
 
-        if ($user->role == 'operator') {
-            $query->where('operator_id', $user->id);
+        // Hanya Admin/Superadmin (route sudah dijaga role), dan operator tidak boleh menghapus massal.
+        if (! $user->isAdmin() && ! $user->isSuperAdmin()) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $query = Customer::query();
+        // TenantScope sudah memfilter admin_id untuk admin. Superadmin: batasi jika admin_id dikirim.
+        if ($user->isSuperAdmin() && $request->filled('admin_id')) {
+            $query->where('admin_id', (int) $request->input('admin_id'));
         }
 
         $customers = $query->get();
@@ -391,15 +406,15 @@ class CustomerController extends Controller
             $msg = "Berhasil menghapus {$count} pelanggan dari database.";
             if ($deleteMikrotik) {
                 if (empty($failedMikrotik)) {
-                    $msg .= " Semua user juga berhasil dihapus dari Mikrotik.";
+                    $msg .= ' Semua user juga berhasil dihapus dari Mikrotik.';
                 } else {
-                    $msg .= " Catatan: " . count($failedMikrotik) . " user gagal dihapus di Mikrotik.";
+                    $msg .= ' Catatan: '.count($failedMikrotik).' user gagal dihapus di Mikrotik.';
                 }
             }
 
             return back()->with('success', $msg);
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal hapus massal: ' . $e->getMessage());
+            return back()->with('error', 'Gagal hapus massal: '.$e->getMessage());
         }
     }
 
@@ -408,27 +423,27 @@ class CustomerController extends Controller
      */
     public function getTopupHistory($id)
     {
-        $customer = \App\Models\Customer::findOrFail($id);
+        $customer = Customer::findOrFail($id);
 
-        $topups = \App\Models\BalanceTopup::where('customer_id', $customer->id)
+        $topups = BalanceTopup::where('customer_id', $customer->id)
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function ($topup) {
                 return [
                     'id' => $topup->id,
                     'amount' => (float) $topup->amount,
-                    'amount_formatted' => 'Rp ' . number_format($topup->amount, 0, ',', '.'),
+                    'amount_formatted' => 'Rp '.number_format($topup->amount, 0, ',', '.'),
                     'balance_before' => (float) $topup->balance_before,
                     'balance_after' => (float) $topup->balance_after,
                     'notes' => $topup->notes,
-                    'date' => \Carbon\Carbon::parse($topup->created_at)->locale('id')->isoFormat('DD MMM YYYY, HH:mm'),
+                    'date' => Carbon::parse($topup->created_at)->locale('id')->isoFormat('DD MMM YYYY, HH:mm'),
                 ];
             });
 
         return response()->json([
             'customer_name' => $customer->name,
             'balance' => (float) $customer->balance,
-            'balance_formatted' => 'Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'balance_formatted' => 'Rp '.number_format($customer->balance, 0, ',', '.'),
             'topups' => $topups,
         ]);
     }
@@ -439,7 +454,7 @@ class CustomerController extends Controller
     public function updateTopup(Request $request, $topupId)
     {
         $user = auth()->user();
-        if (!$user->isAdmin() && !$user->isSuperAdmin()) {
+        if (! $user->isAdmin() && ! $user->isSuperAdmin()) {
             return response()->json(['status' => false, 'message' => 'Tidak memiliki akses.'], 403);
         }
 
@@ -447,28 +462,37 @@ class CustomerController extends Controller
             'amount' => 'required|numeric|min:1',
         ]);
 
-        $topup = \App\Models\BalanceTopup::findOrFail($topupId);
-        $customer = \App\Models\Customer::findOrFail($topup->customer_id);
+        $topup = BalanceTopup::findOrFail($topupId);
+        $customer = Customer::findOrFail($topup->customer_id);
 
-        // Calculate balance adjustment: reverse old, apply new
+        if (! $user->isSuperAdmin() && ! Tenant::owns($customer)) {
+            return response()->json(['status' => false, 'message' => 'Tidak memiliki akses.'], 403);
+        }
+
+        // Calculate balance adjustment: reverse old, apply new (atomic)
         $oldAmount = (float) $topup->amount;
         $newAmount = (float) $request->amount;
         $diff = $newAmount - $oldAmount;
 
-        $customer->balance += $diff;
-        $customer->save();
+        DB::transaction(function () use ($customer, $topup, $diff, $newAmount, $request) {
+            $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+            $lockedCustomer->balance = (float) $lockedCustomer->balance + $diff;
+            $lockedCustomer->save();
 
-        $topup->update([
-            'amount' => $newAmount,
-            'balance_after' => (float) $topup->balance_after + $diff,
-            'notes' => $request->input('notes', $topup->notes),
-        ]);
+            $topup->update([
+                'amount' => $newAmount,
+                'balance_after' => (float) $topup->balance_after + $diff,
+                'notes' => $request->input('notes', $topup->notes),
+            ]);
+        });
+
+        $customer->refresh();
 
         return response()->json([
             'status' => true,
             'message' => 'Top up berhasil diperbarui.',
             'new_balance' => (float) $customer->balance,
-            'new_balance_formatted' => 'Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'new_balance_formatted' => 'Rp '.number_format($customer->balance, 0, ',', '.'),
         ]);
     }
 
@@ -478,25 +502,36 @@ class CustomerController extends Controller
     public function deleteTopup($topupId)
     {
         $user = auth()->user();
-        if (!$user->isAdmin() && !$user->isSuperAdmin()) {
+        if (! $user->isAdmin() && ! $user->isSuperAdmin()) {
             return response()->json(['status' => false, 'message' => 'Tidak memiliki akses.'], 403);
         }
 
-        $topup = \App\Models\BalanceTopup::findOrFail($topupId);
-        $customer = \App\Models\Customer::findOrFail($topup->customer_id);
+        $topup = BalanceTopup::findOrFail($topupId);
+        $customer = Customer::findOrFail($topup->customer_id);
 
-        // Reverse the balance
-        $customer->balance -= (float) $topup->amount;
-        if ($customer->balance < 0) $customer->balance = 0;
-        $customer->save();
+        if (! $user->isSuperAdmin() && ! Tenant::owns($customer)) {
+            return response()->json(['status' => false, 'message' => 'Tidak memiliki akses.'], 403);
+        }
 
-        $topup->delete();
+        // Reverse the balance (atomic)
+        DB::transaction(function () use ($customer, $topup) {
+            $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+            $lockedCustomer->balance = (float) $lockedCustomer->balance - (float) $topup->amount;
+            if ($lockedCustomer->balance < 0) {
+                $lockedCustomer->balance = 0;
+            }
+            $lockedCustomer->save();
+
+            $topup->delete();
+        });
+
+        $customer->refresh();
 
         return response()->json([
             'status' => true,
             'message' => 'Data top up berhasil dihapus. Saldo disesuaikan.',
             'new_balance' => (float) $customer->balance,
-            'new_balance_formatted' => 'Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'new_balance_formatted' => 'Rp '.number_format($customer->balance, 0, ',', '.'),
         ]);
     }
 
@@ -506,21 +541,28 @@ class CustomerController extends Controller
     public function printCard(Request $request, $id)
     {
         $customer = Customer::findOrFail($id);
-        $company = Company::first() ?? new Company();
+        $user = auth()->user();
+
+        if (! $user->isSuperAdmin() && ! Tenant::owns($customer)) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $company = Company::first() ?? new Company;
 
         $data = [
             'customer' => $customer,
-            'company' => $company
+            'company' => $company,
         ];
 
         if ($request->type == 'pdf') {
             // Ukuran 12cm x 8cm dalam point (1cm = 28.346 pt)
             // 12 * 28.346 = 340.152
             // 8 * 28.346 = 226.768
-            $customPaper = array(0, 0, 340.152, 226.768);
-            
+            $customPaper = [0, 0, 340.152, 226.768];
+
             $pdf = Pdf::loadView('customers.card', $data)->setPaper($customPaper, 'landscape');
-            return $pdf->stream('kartu-router-' . $customer->internet_number . '.pdf');
+
+            return $pdf->stream('kartu-router-'.$customer->internet_number.'.pdf');
         } elseif ($request->type == 'jpg') {
             return view('customers.card-jpg', $data);
         }
@@ -534,7 +576,7 @@ class CustomerController extends Controller
     public function printAllCards(Request $request)
     {
         $user = auth()->user();
-        
+
         // Sesuaikan query pengambilan pelanggan berdasarkan role (mirip dengan index)
         $query = Customer::query();
         if ($user->role == 'operator') {
@@ -544,7 +586,7 @@ class CustomerController extends Controller
         }
 
         $customers = $query->orderBy('name', 'asc')->get();
-        $company = Company::first() ?? new Company();
+        $company = Company::first() ?? new Company;
 
         if ($customers->isEmpty()) {
             return back()->with('error', 'Tidak ada data pelanggan untuk dicetak.');
@@ -552,28 +594,30 @@ class CustomerController extends Controller
 
         $data = [
             'customers' => $customers,
-            'company' => $company
+            'company' => $company,
         ];
 
         if ($request->type == 'pdf') {
             // Ukuran Folio / F4: 8.5 x 13 inchi (612 x 936 point)
-            $folioPaper = array(0, 0, 612, 936);
-            
+            $folioPaper = [0, 0, 612, 936];
+
             $pdf = Pdf::loadView('customers.print-all-pdf', $data)->setPaper($folioPaper, 'landscape');
+
             return $pdf->stream('Semua-Kartu-Router.pdf');
         } elseif ($request->type == 'jpg') {
-            $data['customers_json'] = $customers->map(function($c) {
+            $data['customers_json'] = $customers->map(function ($c) {
                 $qr_url = route('frontend.check', ['token' => encrypt($c->internet_number)]);
-                $qr_svg = \SimpleSoftwareIO\QrCode\Facades\QrCode::size(120)->margin(0)->generate($qr_url);
-                $qr_base64 = 'data:image/svg+xml;base64,' . base64_encode($qr_svg);
+                $qr_svg = QrCode::size(120)->margin(0)->generate($qr_url);
+                $qr_base64 = 'data:image/svg+xml;base64,'.base64_encode($qr_svg);
 
                 return [
                     'inet' => $c->internet_number,
                     'name' => strtoupper($c->name ?? ''),
                     'filename' => preg_replace('/[^A-Za-z0-9\-]/', '_', $c->name ?? 'Unknown'),
-                    'qr_base64' => $qr_base64
+                    'qr_base64' => $qr_base64,
                 ];
             });
+
             return view('customers.print-all-jpg', $data);
         }
 

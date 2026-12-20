@@ -18,6 +18,18 @@ const port = process.env.PORT || 3000;
 const AUTH_ROOT = path.join(__dirname, "auth");
 
 // ---------------------------------------------------------------------------
+// Autentikasi gateway: wajib API key (header X-Gateway-Key atau ?key=).
+// ---------------------------------------------------------------------------
+const GATEWAY_API_KEY = process.env.GATEWAY_API_KEY || "";
+const crypto = require("crypto");
+
+app.use(bodyParser.json({ limit: "256kb" }));
+app.use(bodyParser.urlencoded({ limit: "256kb", extended: true }));
+// CORS dibatasi; default hanya same-origin. Atur CORS_ORIGIN di env bila perlu.
+const allowedOrigin = process.env.CORS_ORIGIN || false;
+app.use(cors({ origin: allowedOrigin }));
+
+// ---------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------
 const logFile = path.join(__dirname, "gateway.log");
@@ -235,11 +247,21 @@ function sessionSummary(state) {
 // ---------------------------------------------------------------------------
 // HTTP server
 // ---------------------------------------------------------------------------
-app.use(cors());
-app.use(bodyParser.json({ limit: "5mb" }));
-app.use(bodyParser.urlencoded({ extended: true }));
-
 const router = express.Router();
+
+// Semua endpoint kecuali health "/" wajib menyertakan API key gateway.
+function requireGatewayKey(req, res, next) {
+    if (!GATEWAY_API_KEY) {
+        return res.status(503).json({ status: false, message: "GATEWAY_API_KEY belum diset di server." });
+    }
+    const provided = req.header("X-Gateway-Key") || req.query.key || (req.body && req.body.key) || "";
+    const a = Buffer.from(String(provided));
+    const b = Buffer.from(String(GATEWAY_API_KEY));
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(401).json({ status: false, message: "Unauthorized" });
+    }
+    return next();
+}
 
 router.get("/", (req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -248,17 +270,17 @@ router.get("/", (req, res) => {
     );
 });
 
-router.get("/status", (req, res) => {
+router.get("/status", requireGatewayKey, (req, res) => {
     const state = ensureSession(req.query.session, true);
     res.json(sessionSummary(state));
 });
 
-router.get("/sessions", (req, res) => {
+router.get("/sessions", requireGatewayKey, (req, res) => {
     const list = Array.from(sessions.values()).map(sessionSummary);
     res.json({ status: "ok", sessions: list });
 });
 
-router.post("/connect", (req, res) => {
+router.post("/connect", requireGatewayKey, (req, res) => {
     const id = normalizeSessionId(req.body?.session || req.query.session);
 
     // Jika sesi sedang logged out, mulai ulang dari state bersih.
@@ -274,12 +296,12 @@ router.post("/connect", (req, res) => {
     });
 });
 
-router.post("/qr", (req, res) => {
+router.post("/qr", requireGatewayKey, (req, res) => {
     const state = ensureSession(req.body?.session || req.query.session, true);
     res.json(sessionSummary(state));
 });
 
-router.post("/send", async (req, res) => {
+router.post("/send", requireGatewayKey, async (req, res) => {
     const id = normalizeSessionId(req.body?.session || req.query.session);
     const { number, message } = req.body || {};
 
@@ -309,7 +331,7 @@ router.post("/send", async (req, res) => {
     }
 });
 
-router.post("/logout", async (req, res) => {
+router.post("/logout", requireGatewayKey, async (req, res) => {
     const id = normalizeSessionId(req.body?.session || req.query.session);
     const state = getSessionState(id);
 

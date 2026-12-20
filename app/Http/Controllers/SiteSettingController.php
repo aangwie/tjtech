@@ -10,13 +10,14 @@ class SiteSettingController extends Controller
     public function index()
     {
         $setting = SiteSetting::first();
-        if (!$setting) {
+        if (! $setting) {
             $setting = SiteSetting::create([
                 'about_us' => 'Selamat datang di layanan kami.',
                 'terms_conditions' => 'Syarat dan ketentuan berlaku.',
-                'connection_mode' => 'auto'
+                'connection_mode' => 'auto',
             ]);
         }
+
         return view('superadmin.settings.site', compact('setting'));
     }
 

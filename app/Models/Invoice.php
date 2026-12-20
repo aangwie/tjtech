@@ -1,12 +1,14 @@
 <?php
+
 namespace App\Models;
-use Illuminate\Database\Eloquent\Model;
 
 use App\Traits\BelongsToTenant;
+use Illuminate\Database\Eloquent\Model;
 
 class Invoice extends Model
 {
     use BelongsToTenant;
+
     protected $guarded = [];
 
     protected $casts = [

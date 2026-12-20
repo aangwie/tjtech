@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\BillingPayment;
-use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\TabelKomisi;
 use App\Models\User;
@@ -24,7 +23,7 @@ class BillingKomisiController extends Controller
     {
         $user = Auth::user();
 
-        if (!in_array($user->role, ['admin', 'superadmin'])) {
+        if (! in_array($user->role, ['admin', 'superadmin'])) {
             return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
         }
 
@@ -81,4 +80,3 @@ class BillingKomisiController extends Controller
         return response()->json(['status' => 'success', 'message' => 'Komisi tersimpan.', 'komisi_value' => $komisiValue]);
     }
 }
-

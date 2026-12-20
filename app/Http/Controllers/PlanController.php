@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Company;
 use App\Models\Plan;
 use Illuminate\Http\Request;
 
@@ -10,6 +11,7 @@ class PlanController extends Controller
     public function index()
     {
         $plans = Plan::withCount('users')->get();
+
         return view('superadmin.plans.index', compact('plans'));
     }
 
@@ -23,13 +25,13 @@ class PlanController extends Controller
             'price_monthly' => 'required|numeric|min:0',
             'price_semester' => 'required|numeric|min:0',
             'price_annual' => 'required|numeric|min:0',
-            'stock_limit' => 'nullable|integer|min:0'
+            'stock_limit' => 'nullable|integer|min:0',
         ]);
 
         Plan::create($request->all() + [
             'wa_gateway' => $request->has('wa_gateway'),
             'customer_support' => $request->has('customer_support'),
-            'is_active' => $request->has('is_active')
+            'is_active' => $request->has('is_active'),
         ]);
 
         return back()->with('success', 'Paket berhasil ditambahkan.');
@@ -45,13 +47,13 @@ class PlanController extends Controller
             'price_monthly' => 'required|numeric|min:0',
             'price_semester' => 'required|numeric|min:0',
             'price_annual' => 'required|numeric|min:0',
-            'stock_limit' => 'nullable|integer|min:0'
+            'stock_limit' => 'nullable|integer|min:0',
         ]);
 
         $plan->update($request->all() + [
             'wa_gateway' => $request->has('wa_gateway'),
             'customer_support' => $request->has('customer_support'),
-            'is_active' => $request->has('is_active')
+            'is_active' => $request->has('is_active'),
         ]);
 
         return back()->with('success', 'Paket berhasil diperbarui.');
@@ -64,13 +66,15 @@ class PlanController extends Controller
         }
 
         $plan->delete();
+
         return back()->with('success', 'Paket berhasil dihapus.');
     }
 
     public function publicIndex()
     {
         $plans = Plan::withCount('users')->get();
-        $company = \App\Models\Company::first();
+        $company = Company::first();
+
         return view('router.plans', compact('plans', 'company'));
     }
 }

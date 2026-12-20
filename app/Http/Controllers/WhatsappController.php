@@ -2,15 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\WhatsappSetting;
-use App\Models\WaBillTemplate;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\ScheduledMessage;
 use App\Models\User;
+use App\Models\WaBillTemplate;
+use App\Models\WhatsappSetting;
 use App\Services\WhatsappService;
-use Illuminate\Http\Request;
+use App\Support\SafeUrl;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class WhatsappController extends Controller
 {
@@ -27,8 +29,8 @@ class WhatsappController extends Controller
         $plan = $user->plan;
         $selectedAdminId = $request->input('admin_id');
 
-        if (!$user->isSuperAdmin() && !$user->isAdmin()) {
-            if (!$plan || !$plan->wa_gateway) {
+        if (! $user->isSuperAdmin() && ! $user->isAdmin()) {
+            if (! $plan || ! $plan->wa_gateway) {
                 return redirect()->route('router.index')->with('warning', 'Layanan WhatsApp Gateway tidak tersedia di paket Anda. Silakan upgrade paket.');
             }
         }
@@ -37,6 +39,54 @@ class WhatsappController extends Controller
         $tenantId = WhatsappService::tenantAdminId($user);
         $setting = WhatsappService::settingFor($tenantId);
         $gatewaySession = WhatsappService::sessionIdFor($tenantId);
+
+        // Base URL efektif: superadmin memakai miliknya, admin mewarisi milik superadmin.
+        $effectiveGatewayUrl = WhatsappService::effectiveGatewayUrl($setting);
+        $globalGatewayUrl = WhatsappService::globalGatewayUrl();
+
+        // Ringkasan sesi semua admin pada base URL (khusus superadmin).
+        $gatewaySessions = null;
+        $gatewaySessionsSummary = null;
+        $adminSessionMap = [];
+        if ($user->isSuperAdmin()) {
+            $gatewaySessions = WhatsappService::listGatewaySessions($globalGatewayUrl);
+
+            // Daftar admin (tenant) beserta sesi yang terhubung di gateway.
+            $gatewayAdminList = User::whereIn('role', [User::ROLE_ADMIN, User::ROLE_SUPERADMIN])
+                ->orderBy('name')
+                ->get(['id', 'name', 'role']);
+
+            $sessionById = [];
+            foreach (($gatewaySessions['sessions'] ?? []) as $s) {
+                if (isset($s['session'])) {
+                    $sessionById[$s['session']] = $s;
+                }
+            }
+
+            $connectedCount = 0;
+            foreach ($gatewayAdminList as $adminUser) {
+                $sid = WhatsappService::sessionIdFor($adminUser->id);
+                $info = $sessionById[$sid] ?? null;
+                $status = is_array($info) ? ($info['status'] ?? 'disconnected') : 'disconnected';
+                if ($status === 'connected') {
+                    $connectedCount++;
+                }
+                $adminSessionMap[$adminUser->id] = [
+                    'session' => $sid,
+                    'status' => $status,
+                    'number' => is_array($info) ? ($info['number'] ?? null) : null,
+                ];
+            }
+
+            $gatewaySessionsSummary = [
+                'reachable' => (bool) ($gatewaySessions['reachable'] ?? false),
+                'base_url' => $globalGatewayUrl,
+                'total_sessions' => count($sessionById),
+                'connected' => $connectedCount,
+                'total_admins' => $gatewayAdminList->count(),
+                'message' => $gatewaySessions['message'] ?? '',
+            ];
+        }
 
         // Global Adsense: Fetch any record that has adsense content (bypassing all scopes)
         $globalAdsense = WhatsappSetting::withoutGlobalScopes()
@@ -74,22 +124,37 @@ class WhatsappController extends Controller
             $billTemplates = WaBillTemplate::where('admin_id', $user->id)->orderBy('name', 'asc')->get();
         }
 
-        return view('whatsapp.index', compact('setting', 'customers', 'globalAdsense', 'scheduledMessages', 'admins', 'selectedAdminId', 'billTemplates', 'operators', 'gatewaySession'));
+        return view('whatsapp.index', compact(
+            'setting',
+            'customers',
+            'globalAdsense',
+            'scheduledMessages',
+            'admins',
+            'selectedAdminId',
+            'billTemplates',
+            'operators',
+            'gatewaySession',
+            'effectiveGatewayUrl',
+            'globalGatewayUrl',
+            'gatewaySessions',
+            'gatewaySessionsSummary',
+            'adminSessionMap'
+        ));
     }
 
     // Simpan Konfigurasi
     public function update(Request $request)
     {
         $user = auth()->user();
+
+        // API External dinonaktifkan — hanya self-gateway.
         $rules = [
-            'wa_provider' => 'required|in:api,gateway',
-            'target_url' => 'nullable|url',
-            'api_key' => 'nullable|string',
-            'sender_number' => 'nullable|string',
-            'wa_gateway_url' => 'nullable|url',
+            'wa_provider' => 'nullable|in:gateway',
         ];
 
+        // Hanya superadmin yang boleh mengubah Base URL gateway (global).
         if ($user->isSuperAdmin()) {
+            $rules['wa_gateway_url'] = 'nullable|url';
             $rules['adsense_content'] = 'nullable|string';
             $rules['adsense_url'] = 'nullable|url';
         }
@@ -103,19 +168,26 @@ class WhatsappController extends Controller
                 'wa_provider' => 'gateway',
                 'target_url' => '',
                 'api_key' => '',
+                'wa_gateway_url' => '',
                 'wa_gateway_status' => 'disconnected',
             ]
         );
 
-        // Normalisasi Base URL (boleh tanpa http:// dan boleh berakhiran /server.js)
-        if (!empty($data['wa_gateway_url'])) {
-            $data['wa_gateway_url'] = WhatsappService::normalizeBaseUrl($data['wa_gateway_url']);
-        }
+        // Provider selalu gateway.
+        $data['wa_provider'] = 'gateway';
 
-        // Kolom target_url & api_key wajib terisi pada skema lama.
-        // Jangan menimpa nilai lama jika field tidak ikut dikirim.
-        $data['target_url'] = $data['target_url'] ?? $setting->target_url ?? '';
-        $data['api_key'] = $data['api_key'] ?? $setting->api_key ?? '';
+        // Base URL hanya disimpan oleh superadmin.
+        if ($user->isSuperAdmin() && ! empty($data['wa_gateway_url'])) {
+            $normalized = WhatsappService::normalizeBaseUrl($data['wa_gateway_url']);
+            // Cegah SSRF: blokir host internal/loopback/link-local.
+            if (! SafeUrl::isAllowedOutbound($normalized)) {
+                return back()->with('error', 'URL gateway tidak diizinkan (host internal/privat).');
+            }
+            $data['wa_gateway_url'] = $normalized;
+        } else {
+            // Admin tidak boleh menimpa Base URL.
+            unset($data['wa_gateway_url']);
+        }
 
         $setting->update($data);
 
@@ -134,9 +206,9 @@ class WhatsappController extends Controller
         );
 
         if ($result['status']) {
-            return back()->with('success', 'Pesan terkirim! Response: ' . $result['response']);
+            return back()->with('success', 'Pesan terkirim! Response: '.$result['response']);
         } else {
-            return back()->with('error', 'Gagal: ' . $result['message']);
+            return back()->with('error', 'Gagal: '.$result['message']);
         }
     }
 
@@ -168,7 +240,7 @@ class WhatsappController extends Controller
 
         $count = 0;
         foreach ($targets as $target) {
-            if (!empty($target['phone'])) {
+            if (! empty($target['phone'])) {
                 // Replace variabel dinamis {name} dan {bill}
                 $msg = str_replace('{name}', $target['name'], $messageTemplate);
                 $msg = str_replace('{tagihan}', number_format($target['bill']), $msg);
@@ -199,7 +271,7 @@ class WhatsappController extends Controller
         foreach ($request->customer_ids as $id) {
             $customer = Customer::find($id);
 
-            if ($customer && !empty($customer->phone)) {
+            if ($customer && ! empty($customer->phone)) {
                 // Replace variable {name} & {tagihan} unik per customer
                 $msg = str_replace('{name}', $customer->name, $request->message);
                 $msg = str_replace('{tagihan}', number_format($customer->monthly_price, 0, ',', '.'), $msg);
@@ -217,9 +289,9 @@ class WhatsappController extends Controller
 
         // Berikan feedback hasil pengiriman
         if ($successCount > 0) {
-            return back()->with('success', "Pesan berhasil dikirim ke $successCount pelanggan." . ($failCount > 0 ? " ($failCount gagal)" : ""));
+            return back()->with('success', "Pesan berhasil dikirim ke $successCount pelanggan.".($failCount > 0 ? " ($failCount gagal)" : ''));
         } else {
-            return back()->with('error', "Gagal mengirim pesan. Periksa nomor tujuan.");
+            return back()->with('error', 'Gagal mengirim pesan. Periksa nomor tujuan.');
         }
     }
 
@@ -245,7 +317,7 @@ class WhatsappController extends Controller
 
         $customer = Customer::find($request->id);
 
-        if (!$customer) {
+        if (! $customer) {
             return response()->json(['status' => false, 'message' => 'Data tidak ditemukan']);
         }
 
@@ -271,20 +343,20 @@ class WhatsappController extends Controller
                 return response()->json([
                     'status' => true,
                     'target' => $customer->name,
-                    'phone' => $customer->phone
+                    'phone' => $customer->phone,
                 ]);
             } else {
                 return response()->json([
                     'status' => false,
                     'target' => $customer->name,
-                    'message' => $result['message'] ?? 'Gagal koneksi/Error WA'
+                    'message' => $result['message'] ?? 'Gagal koneksi/Error WA',
                 ]);
             }
         } catch (\Exception $e) {
             return response()->json([
                 'status' => false,
                 'target' => $customer->name,
-                'message' => $e->getMessage()
+                'message' => $e->getMessage(),
             ]);
         }
     }
@@ -318,7 +390,7 @@ class WhatsappController extends Controller
             $query->whereHas('invoices', function ($q) {
                 $q->where('status', '!=', 'paid');
             });
-        } elseif ($type == 'custom' && !empty($customerIds)) {
+        } elseif ($type == 'custom' && ! empty($customerIds)) {
             $query->whereIn('id', $customerIds);
         }
 
@@ -328,7 +400,7 @@ class WhatsappController extends Controller
         return response()->json([
             'targets' => $targets,
             'max_recipients' => $maxRecipients,
-            'total_available' => $targets->count()
+            'total_available' => $targets->count(),
         ]);
     }
 
@@ -394,7 +466,7 @@ class WhatsappController extends Controller
         ]);
 
         // If immediate send, return the customer list for AJAX processing
-        if (!$scheduledAt) {
+        if (! $scheduledAt) {
             $targets = Customer::whereIn('id', $customerIds)
                 ->whereNotNull('phone')
                 ->get(['id', 'name', 'phone', 'monthly_price']);
@@ -405,7 +477,7 @@ class WhatsappController extends Controller
                 'scheduled_message_id' => $scheduledMessage->id,
                 'targets' => $targets,
                 'total' => count($customerIds),
-                'message' => 'Broadcast dimulai...'
+                'message' => 'Broadcast dimulai...',
             ]);
         }
 
@@ -416,7 +488,7 @@ class WhatsappController extends Controller
             'scheduled_message_id' => $scheduledMessage->id,
             'scheduled_at' => $scheduledAt->format('d M Y H:i'),
             'total' => count($customerIds),
-            'message' => 'Broadcast dijadwalkan untuk ' . $scheduledAt->format('d M Y H:i')
+            'message' => 'Broadcast dijadwalkan untuk '.$scheduledAt->format('d M Y H:i'),
         ]);
     }
 
@@ -456,7 +528,7 @@ class WhatsappController extends Controller
         if (empty($allCustomerIds)) {
             return response()->json([
                 'status' => false,
-                'message' => 'Tidak ada pelanggan dengan tagihan unpaid.'
+                'message' => 'Tidak ada pelanggan dengan tagihan unpaid.',
             ], 400);
         }
 
@@ -479,7 +551,7 @@ class WhatsappController extends Controller
                 'mode' => 'all',
                 'scheduled_message_id' => $scheduledMessage->id,
                 'total' => count($allCustomerIds),
-                'message' => 'Broadcast unpaid akan diproses dalam 1 menit.'
+                'message' => 'Broadcast unpaid akan diproses dalam 1 menit.',
             ]);
         }
 
@@ -523,7 +595,7 @@ class WhatsappController extends Controller
             'batches' => $createdSchedules,
             'total_batches' => $totalBatches,
             'total_customers' => count($allCustomerIds),
-            'message' => "Berhasil membuat {$totalBatches} jadwal broadcast dengan interval {$intervalMinutes} menit."
+            'message' => "Berhasil membuat {$totalBatches} jadwal broadcast dengan interval {$intervalMinutes} menit.",
         ]);
     }
 
@@ -552,7 +624,7 @@ class WhatsappController extends Controller
         $message = ScheduledMessage::findOrFail($id);
 
         // Security check: only allow owners or superadmins
-        if ($message->admin_id !== auth()->id() && !auth()->user()->isSuperAdmin()) {
+        if ($message->admin_id !== auth()->id() && ! auth()->user()->isSuperAdmin()) {
             return response()->json(['status' => false, 'message' => 'Unauthorized'], 403);
         }
 
@@ -606,7 +678,7 @@ class WhatsappController extends Controller
     public function regenerateApiKey()
     {
         $user = auth()->user();
-        $user->api_token = \Illuminate\Support\Str::random(60);
+        $user->api_token = Str::random(60);
         $user->save();
 
         return back()->with('success', 'API Key Generated successfully.');
@@ -619,7 +691,7 @@ class WhatsappController extends Controller
         $tenantId = WhatsappService::tenantAdminId();
         $setting = WhatsappService::resolveSetting($tenantId);
 
-        if (!$setting) {
+        if (! $setting) {
             return response()->json([
                 'reachable' => false,
                 'status' => 'unconfigured',
@@ -643,7 +715,7 @@ class WhatsappController extends Controller
         $tenantId = WhatsappService::tenantAdminId();
         $setting = WhatsappService::resolveSetting($tenantId);
 
-        if (!$setting) {
+        if (! $setting) {
             return response()->json([
                 'reachable' => false,
                 'status' => 'unconfigured',
@@ -660,7 +732,7 @@ class WhatsappController extends Controller
         $tenantId = WhatsappService::tenantAdminId();
         $setting = WhatsappService::resolveSetting($tenantId);
 
-        if (!$setting) {
+        if (! $setting) {
             return response()->json([
                 'reachable' => false,
                 'status' => 'unconfigured',

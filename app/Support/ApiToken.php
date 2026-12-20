@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -20,11 +21,12 @@ class ApiToken
             'uid' => $user->id,
             'exp' => $expiresAt->getTimestamp(),
             'pv' => self::passwordVersion($user),
+            'jti' => (string) Str::uuid(),
         ], JSON_THROW_ON_ERROR));
     }
 
     /**
-     * @return array{uid: int, exp: int, pv: string}|null
+     * @return array{uid: int, exp: int, pv: string, jti: string}|null
      */
     public static function parse(string $token): ?array
     {
@@ -39,7 +41,7 @@ class ApiToken
             return null;
         }
 
-        if (!is_array($payload) || empty($payload['uid']) || empty($payload['exp'])) {
+        if (! is_array($payload) || empty($payload['uid']) || empty($payload['exp'])) {
             return null;
         }
 
@@ -47,6 +49,7 @@ class ApiToken
             'uid' => (int) $payload['uid'],
             'exp' => (int) $payload['exp'],
             'pv' => (string) ($payload['pv'] ?? ''),
+            'jti' => (string) ($payload['jti'] ?? ''),
         ];
     }
 

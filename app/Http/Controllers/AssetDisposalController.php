@@ -11,7 +11,7 @@ class AssetDisposalController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        
+
         // Fetch assets for dropdown
         if ($user->isSuperAdmin()) {
             $assets = Asset::with('admin')->latest()->get();
@@ -21,8 +21,8 @@ class AssetDisposalController extends Controller
 
         // Fetch disposals with filters
         $query = AssetDisposal::with(['asset', 'admin'])->latest();
-        
-        if (!$user->isSuperAdmin()) {
+
+        if (! $user->isSuperAdmin()) {
             $query->where('admin_id', $user->id);
         }
 
@@ -38,10 +38,10 @@ class AssetDisposalController extends Controller
 
         // Get unique years for the filter (only for sales)
         $saleYearsQuery = AssetDisposal::where('alasan', 'Dijual');
-        if (!$user->isSuperAdmin()) {
+        if (! $user->isSuperAdmin()) {
             $saleYearsQuery->where('admin_id', $user->id);
         }
-        
+
         $saleYears = $saleYearsQuery->whereNotNull('tanggal_jual')
             ->selectRaw('YEAR(tanggal_jual) as year')
             ->distinct()
@@ -65,7 +65,7 @@ class AssetDisposalController extends Controller
         $asset = Asset::findOrFail($validated['asset_id']);
         $user = auth()->user();
 
-        if (!$user->isSuperAdmin() && $asset->admin_id !== $user->id) {
+        if (! $user->isSuperAdmin() && $asset->admin_id !== $user->id) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -87,7 +87,7 @@ class AssetDisposalController extends Controller
 
         // Decrease asset quantity
         $asset->jumlah_barang -= $validated['jumlah_dihapus'];
-        
+
         // If quantity becomes 0, delete the asset completely.
         if ($asset->jumlah_barang <= 0) {
             $asset->delete();

@@ -97,6 +97,9 @@ abstract class ApiController extends Controller
     {
         if ($user->isOperator()) {
             $query->where('operator_id', $user->id);
+        } elseif ($user->isAdmin()) {
+            // Defense-in-depth: scope admin juga, walau TenantScope sudah memfilter.
+            $query->where('admin_id', $user->id);
         }
 
         return $query;
@@ -108,6 +111,8 @@ abstract class ApiController extends Controller
             $query->whereHas('customer', function (Builder $query) use ($user) {
                 $query->where('operator_id', $user->id);
             });
+        } elseif ($user->isAdmin()) {
+            $query->where('admin_id', $user->id);
         }
 
         return $query;

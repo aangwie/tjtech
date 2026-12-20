@@ -2,15 +2,16 @@
 
 namespace App\Console\Commands;
 
-use App\Models\ScheduledMessage;
 use App\Models\Customer;
+use App\Models\ScheduledMessage;
 use App\Services\WhatsappService;
-use Illuminate\Console\Command;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 class ProcessScheduledMessages extends Command
 {
     protected $signature = 'whatsapp:process-scheduled';
+
     protected $description = 'Process pending scheduled WhatsApp broadcast messages';
 
     protected $waService;
@@ -32,6 +33,7 @@ class ProcessScheduledMessages extends Command
 
         if ($pendingMessages->isEmpty()) {
             $this->info('✅ No scheduled messages to process.');
+
             return 0;
         }
 
@@ -42,6 +44,7 @@ class ProcessScheduledMessages extends Command
         }
 
         $this->info('✅ All scheduled messages processed.');
+
         return 0;
     }
 
@@ -85,11 +88,11 @@ class ProcessScheduledMessages extends Command
                     $successCount++;
                 } else {
                     $failCount++;
-                    $errors[] = "{$customer->name}: " . ($result['message'] ?? 'Unknown error');
+                    $errors[] = "{$customer->name}: ".($result['message'] ?? 'Unknown error');
                 }
             } catch (\Exception $e) {
                 $failCount++;
-                $errors[] = "{$customer->name}: " . $e->getMessage();
+                $errors[] = "{$customer->name}: ".$e->getMessage();
             }
 
             $this->output->progressAdvance();
@@ -105,7 +108,7 @@ class ProcessScheduledMessages extends Command
             'status' => 'completed',
             'success_count' => $successCount,
             'failed_count' => $failCount,
-            'error_log' => !empty($errors) ? implode("\n", array_slice($errors, 0, 50)) : null,
+            'error_log' => ! empty($errors) ? implode("\n", array_slice($errors, 0, 50)) : null,
         ]);
 
         $this->info("   ✓ Success: {$successCount}, Failed: {$failCount}");

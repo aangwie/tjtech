@@ -10,7 +10,7 @@ class CheckRole
 {
     public function handle(Request $request, Closure $next, ...$roles)
     {
-        if (!Auth::check()) {
+        if (! Auth::check()) {
             return redirect('login');
         }
 
@@ -19,6 +19,10 @@ class CheckRole
         // Cek apakah role user ada di daftar role yang diizinkan
         if (in_array($user->role, $roles)) {
             return $next($request);
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            abort(403, 'Anda tidak memiliki akses ke halaman tersebut.');
         }
 
         // Jika Operator mencoba akses halaman Admin

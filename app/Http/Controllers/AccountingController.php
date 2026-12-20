@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
 use App\Models\BillingPayment;
-use App\Models\Expense;
 use App\Models\Company;
+use App\Models\Expense;
+use App\Models\Invoice;
+use App\Support\Tenant;
 use Illuminate\Http\Request;
-use Carbon\Carbon;
 
 class AccountingController extends Controller
 {
@@ -58,11 +58,17 @@ class AccountingController extends Controller
     {
         $request->validate([
             'description' => 'required|string',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|min:0',
             'transaction_date' => 'required|date',
         ]);
 
-        Expense::create($request->all());
+        // Whitelist kolom + set admin_id eksplisit (hindari mass assignment).
+        Expense::create([
+            'description' => $request->description,
+            'amount' => $request->amount,
+            'transaction_date' => $request->transaction_date,
+            'admin_id' => auth()->id(),
+        ]);
 
         return back()->with('success', 'Pengeluaran berhasil dicatat.');
     }
@@ -70,7 +76,15 @@ class AccountingController extends Controller
     // HAPUS PENGELUARAN
     public function destroyExpense($id)
     {
-        Expense::destroy($id);
+        $user = auth()->user();
+        $expense = Expense::findOrFail($id);
+
+        if (! $user->isSuperAdmin() && ! Tenant::owns($expense)) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $expense->delete();
+
         return back()->with('success', 'Data pengeluaran dihapus.');
     }
 

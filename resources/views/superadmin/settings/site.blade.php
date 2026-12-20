@@ -121,9 +121,17 @@
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-slate-500 mb-2">Secret Key</label>
-                            <input type="password" name="turnstile_secret_key" value="{{ $setting->turnstile_secret_key }}"
-                                class="block w-full rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all font-mono text-sm"
-                                placeholder="0x4AAAAAA...">
+                            <div class="relative">
+                                <input type="password" name="turnstile_secret_key" id="turnstile_secret_key"
+                                    value="{{ $setting->turnstile_secret_key }}"
+                                    class="block w-full pr-10 rounded-xl border-slate-300 dark:bg-slate-700 dark:border-slate-600 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-all font-mono text-sm"
+                                    placeholder="0x4AAAAAA...">
+                                <button type="button" data-toggle-password="turnstile_secret_key"
+                                    aria-label="Tampilkan password" title="Tampilkan password"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                    <i class="fas fa-eye text-sm"></i>
+                                </button>
+                            </div>
                             <p class="mt-1 text-xs text-slate-400">Dapatkan Site Key dan Secret Key dari <a href="https://dash.cloudflare.com/sign-up" target="_blank" class="text-primary-600 hover:underline">Cloudflare Dashboard</a> &raquo; Turnstile.</p>
                         </div>
                     </div>

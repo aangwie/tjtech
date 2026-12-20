@@ -2,18 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use App\Traits\HandlesMailConfiguration;
 use App\Models\User;
 use App\Notifications\AdminRequestNotification;
+use App\Rules\TurnstileCheck;
+use App\Traits\HandlesMailConfiguration;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
-use Illuminate\Support\Facades\URL;
-use App\Rules\TurnstileCheck;
-use Carbon\Carbon;
 
 class AuthController extends Controller
 {
@@ -36,13 +36,13 @@ class AuthController extends Controller
     {
         // --- Honeypot Check ---
         // Jika field hp_website terisi, berarti bot
-        if (!empty($request->hp_website)) {
+        if (! empty($request->hp_website)) {
             // Jangan beritahu bot kalau ketahuan, cukup redirect sukses palsu
             return redirect()->route('login')->with('success', 'Registrasi berhasil! Silakan cek email Anda untuk verifikasi akun sebelum login.');
         }
 
         // Jika field hp_time terisi terlalu cepat (< 3 detik), kemungkinan bot
-        if (!empty($request->hp_time)) {
+        if (! empty($request->hp_time)) {
             $submittedAt = Carbon::createFromTimestamp($request->hp_time);
             $now = Carbon::now();
             if ($submittedAt->diffInSeconds($now) < 3) {
@@ -101,13 +101,13 @@ class AuthController extends Controller
     {
         $user = User::where('activation_token', $token)->first();
 
-        if (!$user) {
+        if (! $user) {
             return redirect()->route('login')->with('error', 'Link aktivasi tidak valid atau sudah digunakan.');
         }
 
         $user->update([
             'email_verified_at' => now(),
-            'activation_token' => null // Clear token after use
+            'activation_token' => null, // Clear token after use
         ]);
 
         return redirect()->route('login')->with('success', 'Email Anda berhasil diverifikasi! Silakan login. Tunggu aktivasi fitur router dari Superadmin untuk mengelola perangkat.');
@@ -126,8 +126,9 @@ class AuthController extends Controller
 
         // Kita buat token manual karena kita butuh kontrol penuh pada mail config
         $user = User::where('email', $request->email)->first();
-        if (!$user) {
-            return back()->withErrors(['email' => 'Email tidak terdaftar.']);
+        if (! $user) {
+            // Jangan bocorkan apakah email terdaftar atau tidak.
+            return back()->with('success', 'Jika email terdaftar, link reset password telah dikirim.');
         }
 
         $token = Str::random(60);
@@ -157,9 +158,10 @@ class AuthController extends Controller
                     ]));
                 }
             }
+
             return back()->with('success', 'Link reset password telah dikirim ke email Anda.');
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal mengirim email: ' . $e->getMessage());
+            return back()->with('error', 'Gagal mengirim email: '.$e->getMessage());
         }
     }
 
@@ -180,7 +182,15 @@ class AuthController extends Controller
 
         $reset = \DB::table('password_reset_tokens')->where('email', $request->email)->first();
 
-        if (!$reset || !Hash::check($request->token, $reset->token)) {
+        if (! $reset || ! Hash::check($request->token, $reset->token)) {
+            return back()->withErrors(['email' => 'Token reset password tidak valid atau sudah kadaluarsa.']);
+        }
+
+        // Token kedaluwarsa setelah 60 menit.
+        $createdAt = Carbon::parse($reset->created_at);
+        if ($createdAt->lt(now()->subMinutes(60))) {
+            \DB::table('password_reset_tokens')->where('email', $request->email)->delete();
+
             return back()->withErrors(['email' => 'Token reset password tidak valid atau sudah kadaluarsa.']);
         }
 
@@ -197,13 +207,13 @@ class AuthController extends Controller
     {
         // --- Honeypot Check ---
         // Jika field hp_website terisi, berarti bot
-        if (!empty($request->hp_website)) {
+        if (! empty($request->hp_website)) {
             // Jangan beritahu bot kalau ketahuan, cukup redirect sukses palsu
             return redirect()->route('login')->with('success', 'Login berhasil! Selamat datang kembali.');
         }
 
         // Jika field hp_time terisi terlalu cepat (< 3 detik), kemungkinan bot
-        if (!empty($request->hp_time)) {
+        if (! empty($request->hp_time)) {
             $submittedAt = Carbon::createFromTimestamp($request->hp_time);
             $now = Carbon::now();
             if ($submittedAt->diffInSeconds($now) < 3) {
@@ -217,6 +227,14 @@ class AuthController extends Controller
             'password' => ['required'],
         ]);
 
+        // Rate limit login per email+IP untuk mencegah brute force.
+        $throttleKey = 'login:'.sha1(strtolower($request->email).'|'.$request->ip());
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            return back()->withErrors([
+                'email' => 'Terlalu banyak percobaan login. Silakan coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.',
+            ])->onlyInput('email');
+        }
+
         // Validasi Turnstile terpisah (jangan gabung dengan $credentials agar tidak ikut query ke database)
         $request->validate([
             'cf-turnstile-response' => [new TurnstileCheck],
@@ -224,17 +242,22 @@ class AuthController extends Controller
 
         // Cek ke database (users table)
         if (Auth::attempt($credentials)) {
+            RateLimiter::clear($throttleKey);
             $user = Auth::user();
 
             // Periksa apakah email sudah diverifikasi
-            if (!$user->email_verified_at) {
+            if (! $user->email_verified_at) {
                 Auth::logout();
+
                 return back()->with('error', 'Email Anda belum diverifikasi. Silakan klik link verifikasi yang dikirim ke email Anda atau hubungi Superadmin.');
             }
 
             $request->session()->regenerate();
+
             return redirect()->route('dashboard.index')->with('success', 'Selamat datang kembali!');
         }
+
+        RateLimiter::hit($throttleKey, 60);
 
         // Jika gagal
         return back()->withErrors([
@@ -248,8 +271,10 @@ class AuthController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
         return redirect()->route('login');
     }
+
     // 11. Ajukan Aktivasi Router
     public function requestRouterActivation()
     {
@@ -274,6 +299,7 @@ class AuthController extends Controller
     public function getNotifications()
     {
         $notifications = Auth::user()->unreadNotifications;
+
         return response()->json($notifications);
     }
 
@@ -281,6 +307,7 @@ class AuthController extends Controller
     public function markNotificationsRead()
     {
         Auth::user()->unreadNotifications->markAsRead();
+
         return response()->json(['message' => 'Success']);
     }
 }

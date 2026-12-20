@@ -11,7 +11,8 @@ class CompanyController extends Controller
     public function index()
     {
         // TenantScope automatically filters this to the current Admin/Operator
-        $company = Company::first() ?? new Company();
+        $company = Company::first() ?? new Company;
+
         return view('company.index', compact('company'));
     }
 
@@ -30,7 +31,7 @@ class CompanyController extends Controller
         ]);
 
         // TenantScope automatically filters this
-        $company = Company::first() ?? new Company();
+        $company = Company::first() ?? new Company;
 
         $company->company_name = $request->company_name;
         $company->address = $request->address;
@@ -47,8 +48,8 @@ class CompanyController extends Controller
         // 1. UPLOAD LOGO
         if ($request->hasFile('logo')) {
             // Hapus file lama jika ada (Cek di disk hosting)
-            if ($company->logo_path && \Illuminate\Support\Facades\Storage::disk('hosting')->exists($company->logo_path)) {
-                \Illuminate\Support\Facades\Storage::disk('hosting')->delete($company->logo_path);
+            if ($company->logo_path && Storage::disk('hosting')->exists($company->logo_path)) {
+                Storage::disk('hosting')->delete($company->logo_path);
             }
 
             // Simpan ke folder 'company_assets' di dalam 'public/uploads'
@@ -59,8 +60,8 @@ class CompanyController extends Controller
         // 2. UPLOAD TANDA TANGAN
         if ($request->hasFile('signature')) {
             // Hapus file lama
-            if ($company->signature_path && \Illuminate\Support\Facades\Storage::disk('hosting')->exists($company->signature_path)) {
-                \Illuminate\Support\Facades\Storage::disk('hosting')->delete($company->signature_path);
+            if ($company->signature_path && Storage::disk('hosting')->exists($company->signature_path)) {
+                Storage::disk('hosting')->delete($company->signature_path);
             }
 
             // Simpan
@@ -68,12 +69,16 @@ class CompanyController extends Controller
             $company->signature_path = $path;
         }
 
-        // 3. UPLOAD LOGO 2 (Base64)
+        // 3. UPLOAD LOGO 2 (Base64) — gunakan MIME hasil deteksi server, bukan header klien.
         if ($request->hasFile('logo2')) {
             $file = $request->file('logo2');
             $base64 = base64_encode(file_get_contents($file));
-            $mimeType = $file->getClientMimeType();
-            $company->logo2_base64 = 'data:' . $mimeType . ';base64,' . $base64;
+            $mimeType = $file->getMimeType() ?: 'image/png';
+            $allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+            if (! in_array($mimeType, $allowed, true)) {
+                $mimeType = 'image/png';
+            }
+            $company->logo2_base64 = 'data:'.$mimeType.';base64,'.$base64;
         }
 
         $company->save();

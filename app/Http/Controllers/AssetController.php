@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Asset;
-use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
 
 class AssetController extends Controller
 {
@@ -21,23 +21,27 @@ class AssetController extends Controller
         }
 
         $total_quantity = $assets->sum('jumlah_barang');
-        
+
         $currentYear = date('Y');
         $total_value = 0;
 
         foreach ($assets as $asset) {
             $nilaiBuku = $asset->harga_perolehan;
-            
+
             if ($asset->has_penyusutan && $asset->nilai_penyusutan > 0) {
                 $umur = $currentYear - $asset->tahun_perolehan;
-                if ($umur < 0) $umur = 0;
-                
+                if ($umur < 0) {
+                    $umur = 0;
+                }
+
                 $akumulasiPenyusutan = $umur * ($asset->nilai_penyusutan * $asset->jumlah_barang);
-                
+
                 $nilaiBuku = $asset->harga_perolehan - $akumulasiPenyusutan;
-                if ($nilaiBuku < 0) $nilaiBuku = 0;
+                if ($nilaiBuku < 0) {
+                    $nilaiBuku = 0;
+                }
             }
-            
+
             $total_value += $nilaiBuku;
         }
 
@@ -53,7 +57,7 @@ class AssetController extends Controller
             'nama_barang' => 'required|string|max:255',
             'merk' => 'required|string|max:255',
             'identifier' => 'nullable|string|max:255',
-            'tahun_perolehan' => 'required|integer|min:1900|max:' . date('Y'),
+            'tahun_perolehan' => 'required|integer|min:1900|max:'.date('Y'),
             'kondisi_perolehan' => 'required|in:Baru,Bekas',
             'jumlah_barang' => 'required|integer|min:1',
             'harga_satuan' => 'required|numeric|min:0',
@@ -62,12 +66,12 @@ class AssetController extends Controller
         ]);
 
         $validated['has_identifier'] = $request->has('has_identifier') ? 1 : 0;
-        if (!$validated['has_identifier']) {
+        if (! $validated['has_identifier']) {
             $validated['identifier'] = null;
         }
 
         $validated['has_penyusutan'] = $request->has('has_penyusutan') ? 1 : 0;
-        if (!$validated['has_penyusutan']) {
+        if (! $validated['has_penyusutan']) {
             $validated['nilai_penyusutan'] = null;
         }
 
@@ -88,7 +92,7 @@ class AssetController extends Controller
         $user = auth()->user();
 
         // Authorization check
-        if (!$user->isSuperAdmin() && $asset->admin_id !== $user->id) {
+        if (! $user->isSuperAdmin() && $asset->admin_id !== $user->id) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -96,7 +100,7 @@ class AssetController extends Controller
             'nama_barang' => 'required|string|max:255',
             'merk' => 'required|string|max:255',
             'identifier' => 'nullable|string|max:255',
-            'tahun_perolehan' => 'required|integer|min:1900|max:' . date('Y'),
+            'tahun_perolehan' => 'required|integer|min:1900|max:'.date('Y'),
             'kondisi_perolehan' => 'required|in:Baru,Bekas',
             'jumlah_barang' => 'required|integer|min:1',
             'harga_satuan' => 'required|numeric|min:0',
@@ -105,12 +109,12 @@ class AssetController extends Controller
         ]);
 
         $validated['has_identifier'] = $request->has('has_identifier') ? 1 : 0;
-        if (!$validated['has_identifier']) {
+        if (! $validated['has_identifier']) {
             $validated['identifier'] = null;
         }
 
         $validated['has_penyusutan'] = $request->has('has_penyusutan') ? 1 : 0;
-        if (!$validated['has_penyusutan']) {
+        if (! $validated['has_penyusutan']) {
             $validated['nilai_penyusutan'] = null;
         }
 
@@ -130,7 +134,7 @@ class AssetController extends Controller
         $user = auth()->user();
 
         // Authorization check
-        if (!$user->isSuperAdmin() && $asset->admin_id !== $user->id) {
+        if (! $user->isSuperAdmin() && $asset->admin_id !== $user->id) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -150,7 +154,7 @@ class AssetController extends Controller
         } else {
             $years = Asset::where('admin_id', $user->id)->select('tahun_perolehan')->distinct()->orderBy('tahun_perolehan', 'desc')->pluck('tahun_perolehan');
         }
-        
+
         return view('asset.report', compact('years'));
     }
 
@@ -161,7 +165,7 @@ class AssetController extends Controller
     {
         $request->validate([
             'tahun_perolehan' => 'nullable|integer',
-            'hitung_penyusutan' => 'boolean'
+            'hitung_penyusutan' => 'boolean',
         ]);
 
         $tahunFilter = $request->tahun_perolehan;
@@ -170,7 +174,7 @@ class AssetController extends Controller
         $user = auth()->user();
         $query = Asset::with('admin')->latest();
 
-        if (!$user->isSuperAdmin()) {
+        if (! $user->isSuperAdmin()) {
             $query->where('admin_id', $user->id);
         }
 
@@ -186,9 +190,9 @@ class AssetController extends Controller
             'assets' => $assets,
             'tahunFilter' => $tahunFilter,
             'hitungPenyusutan' => $hitungPenyusutan,
-            'currentYear' => $currentYear
+            'currentYear' => $currentYear,
         ])->setPaper('a4', 'landscape');
 
-        return $pdf->stream('laporan-aset-' . date('YmdHis') . '.pdf');
+        return $pdf->stream('laporan-aset-'.date('YmdHis').'.pdf');
     }
 }

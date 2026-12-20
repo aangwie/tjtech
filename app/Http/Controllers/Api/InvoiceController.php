@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -64,7 +65,7 @@ class InvoiceController extends ApiController
     {
         $invoice->load('customer');
 
-        if (!$invoice->customer) {
+        if (! $invoice->customer) {
             return $this->fail('Pelanggan untuk tagihan ini tidak ditemukan.', 404);
         }
 
@@ -118,7 +119,7 @@ class InvoiceController extends ApiController
                 });
             }
 
-            if (!$paid && $invoice->status !== 'unpaid') {
+            if (! $paid && $invoice->status !== 'unpaid') {
                 DB::transaction(function () use ($invoice) {
                     $customer = $invoice->customer;
                     $payments = BillingPayment::where('invoice_id', $invoice->id)->get();
@@ -156,11 +157,11 @@ class InvoiceController extends ApiController
         } catch (Throwable $e) {
             report($e);
 
-            return $this->fail('Gagal memperbarui pembayaran: ' . $e->getMessage(), 500);
+            return $this->fail('Gagal memperbarui pembayaran: '.$e->getMessage(), 500);
         }
 
         $user = $request->user();
-        Cache::forget('api_connection_stats:' . $this->routerOwnerId($user));
+        Cache::forget('api_connection_stats:'.$this->routerOwnerId($user));
 
         $invoice->refresh()->load('customer');
 
@@ -189,7 +190,7 @@ class InvoiceController extends ApiController
     {
         $customer = $invoice->customer;
 
-        if (!$customer) {
+        if (! $customer) {
             return ['sent' => false, 'message' => 'Data pelanggan tidak ditemukan.'];
         }
 
@@ -201,7 +202,11 @@ class InvoiceController extends ApiController
             $tglBayar = Carbon::now()->locale('id')->isoFormat('D MMMM Y, HH:mm');
             $nominal = number_format((float) $invoice->amount_paid, 0, ',', '.');
             $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
-            $linkDownload = route('frontend.invoice', $invoice->id);
+            $linkDownload = URL::temporarySignedRoute(
+                'frontend.invoice',
+                now()->addDays(7),
+                ['id' => $invoice->id]
+            );
 
             $text = "*PEMBAYARAN DITERIMA*\n\n";
             $text .= "Halo {$customer->name},\n";
@@ -213,7 +218,7 @@ class InvoiceController extends ApiController
             $text .= "✅ Status: LUNAS\n\n";
             $text .= "📄 *Unduh Invoice (PDF):*\n";
             $text .= "{$linkDownload}\n\n";
-            $text .= "Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.";
+            $text .= 'Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.';
 
             $result = WhatsappService::send(
                 $customer->phone,
@@ -222,7 +227,7 @@ class InvoiceController extends ApiController
                 12
             );
 
-            if (!empty($result['status'])) {
+            if (! empty($result['status'])) {
                 return ['sent' => true, 'message' => 'Notifikasi WhatsApp terkirim.'];
             }
 
@@ -232,7 +237,7 @@ class InvoiceController extends ApiController
             return ['sent' => false, 'message' => $message];
         } catch (Throwable $e) {
             report($e);
-            Log::error("Exception notifikasi WA lunas invoice {$invoice->id}: " . $e->getMessage());
+            Log::error("Exception notifikasi WA lunas invoice {$invoice->id}: ".$e->getMessage());
 
             return ['sent' => false, 'message' => 'Gagal mengirim notifikasi WhatsApp.'];
         }

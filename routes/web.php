@@ -1,34 +1,36 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\AuthController;
-use App\Http\Controllers\PppoeController;
-use App\Http\Controllers\BillingController;
-use App\Http\Controllers\BillingRekapController;
-use App\Http\Controllers\ReportController;
-use App\Http\Controllers\CompanyController;
-use App\Http\Controllers\WhatsappController;
-use App\Http\Controllers\UserController;
-use App\Http\Controllers\CustomerController;
-use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\AccountingController;
-use App\Http\Controllers\RouterSettingController;
-use App\Http\Controllers\TrafficController;
-use App\Http\Controllers\SystemController;
-use App\Http\Controllers\MailSettingController;
-use App\Http\Controllers\MonitorController;
-use App\Http\Controllers\HotspotController;
-use App\Http\Controllers\PlanController;
-use App\Http\Controllers\PaymentSettingController;
-use App\Http\Controllers\SubscriptionController;
-use App\Http\Controllers\SiteSettingController;
-use App\Http\Controllers\ControlController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetDisposalController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\BillingKomisiController;
+use App\Http\Controllers\BillingRekapController;
+use App\Http\Controllers\CompanyController;
+use App\Http\Controllers\ControlController;
+use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeviceController;
-use App\Http\Controllers\DeviceRelationController;
 use App\Http\Controllers\DeviceMapController;
+use App\Http\Controllers\DeviceRelationController;
+use App\Http\Controllers\FrontendController;
+use App\Http\Controllers\HotspotController;
+use App\Http\Controllers\MailSettingController;
+use App\Http\Controllers\MapController;
+use App\Http\Controllers\MonitorController;
+use App\Http\Controllers\PaymentSettingController;
+use App\Http\Controllers\PlanController;
+use App\Http\Controllers\PppoeController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RouterSettingController;
+use App\Http\Controllers\SiteSettingController;
+use App\Http\Controllers\SubscriptionController;
+use App\Http\Controllers\SystemController;
+use App\Http\Controllers\TrafficController;
+use App\Http\Controllers\UserController;
+use App\Http\Controllers\WhatsappController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -73,7 +75,6 @@ Route::middleware(['auth'])->group(function () {
 
 Route::match(['get', 'post'], '/logout', [AuthController::class, 'logout'])->name('logout');
 
-
 /*
 |--------------------------------------------------------------------------
 | PROTECTED ROUTES (Harus Login)
@@ -92,23 +93,24 @@ Route::middleware(['auth'])->group(function () {
 
     // PPPoE Monitoring (Sebelumnya Dashboard)
     Route::get('/admin/pppoe', [PppoeController::class, 'index'])->name('pppoe.dashboard');
-    //Route Maps Pelanggan
-    Route::get('/maps', [App\Http\Controllers\MapController::class, 'index'])->name('maps.index');
+    // Route Maps Pelanggan
+    Route::get('/maps', [MapController::class, 'index'])->name('maps.index');
 
     // Billing
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
 
     // Billing Rekap (before {id} routes to avoid route conflict)
-    Route::get('/billing/rekap', [BillingRekapController::class, 'index'])->name('billing.rekap');
-    Route::post('/billing/rekap/topup', [BillingRekapController::class, 'topUpBalance'])->name('billing.topup');
-    Route::post('/billing/rekap/update-balance', [BillingRekapController::class, 'updateBalance'])->name('billing.updateBalance');
+    Route::middleware(['role:admin,superadmin'])->group(function () {
+        Route::get('/billing/rekap', [BillingRekapController::class, 'index'])->name('billing.rekap');
+        Route::post('/billing/rekap/topup', [BillingRekapController::class, 'topUpBalance'])->name('billing.topup');
+        Route::post('/billing/rekap/update-balance', [BillingRekapController::class, 'updateBalance'])->name('billing.updateBalance');
 
-    // Rekap Operator
-    Route::get('/billing/rekap-operator', [BillingRekapController::class, 'rekapOperator'])->name('billing.rekapOperator');
-    
-    // Simpan komisi operator
-    Route::post('/billing/rekap-operator/komisi', [\App\Http\Controllers\BillingKomisiController::class, 'store'])->name('billing.rekapOperator.komisi');
+        // Rekap Operator
+        Route::get('/billing/rekap-operator', [BillingRekapController::class, 'rekapOperator'])->name('billing.rekapOperator');
 
+        // Simpan komisi operator
+        Route::post('/billing/rekap-operator/komisi', [BillingKomisiController::class, 'store'])->name('billing.rekapOperator.komisi');
+    });
 
     Route::post('/billing/{id}/pay', [BillingController::class, 'processPayment'])->name('billing.pay');
     Route::post('/billing/{id}/pay-ajax', [BillingController::class, 'processPaymentAjax'])->name('billing.payAjax');
@@ -124,13 +126,19 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/billing/generate-list', [BillingController::class, 'getList'])->name('billing.list');
     Route::post('/billing/generate-process', [BillingController::class, 'processItem'])->name('billing.process');
     Route::get('/billing/{id}/print', [BillingController::class, 'print'])->name('billing.print');
-    Route::delete('/billing/bulk-destroy', [BillingController::class, 'bulkDestroy'])->name('billing.bulkDestroy');
-    Route::post('/billing/bulk-update-due-date', [BillingController::class, 'bulkUpdateDueDate'])->name('billing.bulkUpdateDueDate');
-    Route::post('/billing/rollback-generate', [BillingController::class, 'rollbackGenerate'])->name('billing.rollbackGenerate');
+
+    // Aksi massal & konfigurasi billing — hanya Admin/Superadmin.
+    Route::middleware(['role:admin,superadmin'])->group(function () {
+        Route::delete('/billing/bulk-destroy', [BillingController::class, 'bulkDestroy'])->name('billing.bulkDestroy');
+        Route::post('/billing/bulk-update-due-date', [BillingController::class, 'bulkUpdateDueDate'])->name('billing.bulkUpdateDueDate');
+        Route::post('/billing/rollback-generate', [BillingController::class, 'rollbackGenerate'])->name('billing.rollbackGenerate');
+    });
     Route::delete('/billing/{id}', [BillingController::class, 'destroy'])->name('billing.destroy');
 
-    // Report
-    Route::get('/report', [ReportController::class, 'index'])->name('report.index');
+    // Report (Admin & Superadmin)
+    Route::middleware(['role:admin,superadmin'])->group(function () {
+        Route::get('/report', [ReportController::class, 'index'])->name('report.index');
+    });
 
     // Admin Only
     Route::middleware(['role:admin,superadmin'])->group(function () {
@@ -188,7 +196,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/asset/{id}', [AssetController::class, 'destroy'])->name('asset.destroy');
         Route::get('/asset/laporan', [AssetController::class, 'report'])->name('asset.report');
         Route::post('/asset/laporan/cetak', [AssetController::class, 'printReport'])->name('asset.print');
-        
+
         Route::get('/asset/disposal', [AssetDisposalController::class, 'index'])->name('asset.disposal.index');
         Route::post('/asset/disposal', [AssetDisposalController::class, 'store'])->name('asset.disposal.store');
 
@@ -219,8 +227,6 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/paket-plan', [PlanController::class, 'publicIndex'])->name('plans.public');
         Route::post('/paket-plan/checkout', [SubscriptionController::class, 'checkout'])->name('plans.checkout');
-
-
 
         // SUPERADMIN ONLY (System & Mail)
         Route::middleware(['role:superadmin'])->group(function () {
@@ -277,10 +283,12 @@ Route::middleware(['auth'])->group(function () {
     });
 
     // CUSTOMER MANAGEMENT (Accessible by Admin & Operator)
-    Route::post('/customers/destroy-all', [CustomerController::class, 'destroyAll'])->name('customers.destroyAll');
+    Route::middleware(['role:admin,superadmin'])->group(function () {
+        Route::post('/customers/destroy-all', [CustomerController::class, 'destroyAll'])->name('customers.destroyAll');
+        Route::put('/customers/topup/{topupId}', [CustomerController::class, 'updateTopup'])->name('customers.updateTopup');
+        Route::delete('/customers/topup/{topupId}', [CustomerController::class, 'deleteTopup'])->name('customers.deleteTopup');
+    });
     Route::get('/customers/{id}/topup-history', [CustomerController::class, 'getTopupHistory'])->name('customers.topupHistory');
-    Route::put('/customers/topup/{topupId}', [CustomerController::class, 'updateTopup'])->name('customers.updateTopup');
-    Route::delete('/customers/topup/{topupId}', [CustomerController::class, 'deleteTopup'])->name('customers.deleteTopup');
     Route::get('/customers/print-all-card', [CustomerController::class, 'printAllCards'])->name('customers.printAllCards');
     Route::get('/customers/{id}/print-card', [CustomerController::class, 'printCard'])->name('customers.printCard');
     Route::resource('customers', CustomerController::class);

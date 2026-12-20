@@ -36,9 +36,14 @@
                                 class="block text-sm font-bold text-slate-900 dark:text-white mb-1">GitHub Personal
                                 Access Token</label>
                             <div class="relative rounded-md shadow-sm">
-                                <input type="text" name="github_token" id="github_token"
-                                    class="block w-full rounded-md border-slate-300 focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm text-slate-900 dark:bg-slate-900 dark:border-slate-600 dark:text-white dark:placeholder-slate-400"
+                                <input type="password" name="github_token" id="github_token"
+                                    class="block w-full pr-10 rounded-md border-slate-300 focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm text-slate-900 dark:bg-slate-900 dark:border-slate-600 dark:text-white dark:placeholder-slate-400"
                                     placeholder="github_pat_..." value="{{ $setting->github_token ?? '' }}">
+                                <button type="button" data-toggle-password="github_token"
+                                    aria-label="Tampilkan token" title="Tampilkan token"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                    <i class="fas fa-eye sm:text-sm"></i>
+                                </button>
                             </div>
                             <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">Token digunakan untuk autentikasi
                                 private repository.</p>

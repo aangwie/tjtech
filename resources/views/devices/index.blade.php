@@ -403,6 +403,16 @@
         }, 200);
     }
 
+            function escapeAttr(val) {
+                if (val === null || val === undefined) return '';
+                return String(val)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
     function openDeviceModal(device = null) {
         const form = document.getElementById('deviceForm');
         const modalTitle = document.getElementById('modal-title');
@@ -451,8 +461,8 @@
                         
                     const rowHtml = `
                         <div class="flex items-center space-x-2 out-item">
-                            <input type="text" name="out_details[out][]" value="${item.out || ''}" placeholder="Out" class="block w-1/3 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg shadow-sm focus:ring-[#352f99] focus:border-[#352f99] sm:text-sm dark:bg-slate-900 dark:text-white">
-                            <input type="text" name="out_details[ket][]" value="${item.ket || ''}" placeholder="Ket" class="block w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg shadow-sm focus:ring-[#352f99] focus:border-[#352f99] sm:text-sm dark:bg-slate-900 dark:text-white">
+                            <input type="text" name="out_details[out][]" value="${escapeAttr(item.out || '')}" placeholder="Out" class="block w-1/3 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg shadow-sm focus:ring-[#352f99] focus:border-[#352f99] sm:text-sm dark:bg-slate-900 dark:text-white">
+                            <input type="text" name="out_details[ket][]" value="${escapeAttr(item.ket || '')}" placeholder="Ket" class="block w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg shadow-sm focus:ring-[#352f99] focus:border-[#352f99] sm:text-sm dark:bg-slate-900 dark:text-white">
                             ${buttonHtml}
                         </div>
                     `;

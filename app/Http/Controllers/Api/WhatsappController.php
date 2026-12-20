@@ -3,24 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\User;
 use App\Services\WhatsappService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
 class WhatsappController extends Controller
 {
     /**
      * Send WhatsApp Message via API
-     * 
-     * @param Request $request
-     * @return \Illuminate\Http\JsonResponse
+     *
+     * @return JsonResponse
      */
     public function sendMessage(Request $request)
     {
         // 1. Validation
         $validator = Validator::make($request->all(), [
-            'api_key' => 'required|string',
             'number' => 'required|string',
             'message' => 'required|string',
         ]);
@@ -29,17 +28,17 @@ class WhatsappController extends Controller
             return response()->json([
                 'status' => 'error',
                 'message' => 'Validation Error',
-                'errors' => $validator->errors()
+                'errors' => $validator->errors(),
             ], 422);
         }
 
-        // 2. Auth Check
-        $user = User::where('api_token', $request->api_key)->first();
+        // 2. Auth Check — pakai user dari token API (api.token middleware).
+        $user = $request->user();
 
-        if (!$user) {
+        if (! $user) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Unauthorized: Invalid API Key'
+                'message' => 'Unauthorized: Invalid API Key',
             ], 401);
         }
 
@@ -48,7 +47,7 @@ class WhatsappController extends Controller
         $message = $request->message;
 
         try {
-            // Gunakan sesi WhatsApp milik tenant pemilik API key.
+            // Gunakan sesi WhatsApp milik tenant pemilik API token.
             $response = WhatsappService::send(
                 $target,
                 $message,
@@ -59,19 +58,21 @@ class WhatsappController extends Controller
                 return response()->json([
                     'status' => 'success',
                     'message' => 'Message processed',
-                    'data' => $response
+                    'data' => $response,
                 ]);
             } else {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Failed: ' . ($response['message'] ?? 'Unknown error')
+                    'message' => 'Failed: '.($response['message'] ?? 'Unknown error'),
                 ], 500);
             }
 
         } catch (\Exception $e) {
+            report($e);
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Internal Server Error: ' . $e->getMessage()
+                'message' => 'Internal Server Error',
             ], 500);
         }
     }

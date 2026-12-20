@@ -18,4 +18,3 @@ class TabelKomisi extends Model
 
     public $timestamps = true;
 }
-

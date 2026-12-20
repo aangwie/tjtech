@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
 use App\Models\BillingPayment;
+use App\Models\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Carbon\Carbon;
 
 class ReportController extends Controller
 {
@@ -27,7 +26,7 @@ class ReportController extends Controller
         // --- LOGIKA PEMBATASAN DATA (Operator) ---
         if ($user->role == 'operator') {
             // Filter: Hanya invoice yang customer-nya dipegang operator ini
-            $query->whereHas('customer', function($q) use ($user) {
+            $query->whereHas('customer', function ($q) use ($user) {
                 $q->where('operator_id', $user->id);
             });
         }
@@ -37,7 +36,7 @@ class ReportController extends Controller
         $invoiceIds = $invoices->pluck('id')->toArray();
 
         // 4. Hitung Rekapitulasi (Dari data yang sudah difilter di atas)
-        $totalTagihan = $invoices->sum(fn($inv) => $inv->price > 0 ? $inv->price : ($inv->customer->monthly_price ?? 0));
+        $totalTagihan = $invoices->sum(fn ($inv) => $inv->price > 0 ? $inv->price : ($inv->customer->monthly_price ?? 0));
 
         // Uang Masuk (Pendapatan) = total pembayaran manual (sama dengan card Pendapatan di /billing)
         $paidBill = BillingPayment::whereIn('invoice_id', $invoiceIds)
@@ -52,6 +51,7 @@ class ReportController extends Controller
         // Kurang Bayar = total outstanding dari invoice unpaid (price - amount_paid)
         $totalKurangBayar = $invoices->where('status', 'unpaid')->sum(function ($inv) {
             $price = $inv->price > 0 ? $inv->price : ($inv->customer->monthly_price ?? 0);
+
             return max(0, $price - (float) $inv->amount_paid);
         });
 
@@ -59,11 +59,11 @@ class ReportController extends Controller
         $jumlahBelumLunas = $invoices->where('status', 'unpaid')->count();
 
         return view('report.index', compact(
-            'invoices', 
-            'month', 
-            'year', 
-            'totalTagihan', 
-            'totalPendapatan', 
+            'invoices',
+            'month',
+            'year',
+            'totalTagihan',
+            'totalPendapatan',
             'totalKurangBayar',
             'totalSaldo',
             'jumlahLunas',

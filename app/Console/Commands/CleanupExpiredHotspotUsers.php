@@ -2,9 +2,10 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Services\MikrotikService;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
+use RouterOS\Query;
 
 class CleanupExpiredHotspotUsers extends Command
 {
@@ -31,8 +32,9 @@ class CleanupExpiredHotspotUsers extends Command
     {
         $this->info('Starting Hotspot User Cleanup...');
 
-        if (!$mikrotik->isConnected()) {
+        if (! $mikrotik->isConnected()) {
             $this->error('Could not connect to Mikrotik.');
+
             return Command::FAILURE;
         }
 
@@ -50,18 +52,20 @@ class CleanupExpiredHotspotUsers extends Command
                 $period = str_replace('REM:', '', $comment);
                 $expiry = Carbon::now();
 
-                if ($period == '1d')
+                if ($period == '1d') {
                     $expiry->addDay();
-                elseif ($period == '1w')
+                } elseif ($period == '1w') {
                     $expiry->addWeek();
-                elseif ($period == '1m')
+                } elseif ($period == '1m') {
                     $expiry->addMonth();
+                }
 
-                $expiryStr = "EXP:" . $expiry->format('Y-m-d H:i:s');
+                $expiryStr = 'EXP:'.$expiry->format('Y-m-d H:i:s');
                 $this->info("User $name activated! Setting expiry: $expiryStr");
 
                 // Update comment in Mikrotik
                 $this->updateUserComment($mikrotik, $name, $expiryStr);
+
                 continue;
             }
 
@@ -78,7 +82,7 @@ class CleanupExpiredHotspotUsers extends Command
                         }
                     }
                 } catch (\Exception $e) {
-                    $this->warn("Invalid expiration format for user $name: " . $comment);
+                    $this->warn("Invalid expiration format for user $name: ".$comment);
                 }
             }
         }
@@ -90,19 +94,20 @@ class CleanupExpiredHotspotUsers extends Command
 
     private function updateUserComment($mikrotik, $name, $comment)
     {
-        // We need a way to update the comment. 
+        // We need a way to update the comment.
         // Let's check if MikrotikService has a method for this.
         // If not, we use the client directly or add a helper.
         $client = $mikrotik->getClient(); // We need to expose this or add a method.
-        if (!$client)
+        if (! $client) {
             return;
+        }
 
-        $queryFind = (new \RouterOS\Query('/ip/hotspot/user/print'))->where('name', $name);
+        $queryFind = (new Query('/ip/hotspot/user/print'))->where('name', $name);
         $user = $client->query($queryFind)->read();
 
-        if (!empty($user)) {
+        if (! empty($user)) {
             $id = $user[0]['.id'];
-            $querySet = (new \RouterOS\Query('/ip/hotspot/user/set'))
+            $querySet = (new Query('/ip/hotspot/user/set'))
                 ->equal('.id', $id)
                 ->equal('comment', $comment);
             $client->query($querySet)->read();

@@ -10,8 +10,8 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 class CustomersExport implements FromCollection, WithHeadings, WithMapping
 {
     /**
-    * Ambil semua data
-    */
+     * Ambil semua data
+     */
     public function collection()
     {
         return Customer::all();

@@ -39,6 +39,7 @@ class _CustomerFormSheetState extends State<_CustomerFormSheet> {
   late final TextEditingController _address;
   late bool _isActive;
   bool _submitting = false;
+  bool _obscurePppoePassword = true;
 
   bool get _isEditing => widget.customer != null;
 
@@ -309,11 +310,26 @@ class _CustomerFormSheetState extends State<_CustomerFormSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _pppoePassword,
+                obscureText: _obscurePppoePassword,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Password PPPoE (opsional)',
                   hintText: 'Kosongkan untuk dibuat otomatis',
-                  prefixIcon: Icon(Icons.key_outlined, size: 20),
+                  prefixIcon: const Icon(Icons.key_outlined, size: 20),
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(
+                      () => _obscurePppoePassword = !_obscurePppoePassword,
+                    ),
+                    tooltip: _obscurePppoePassword
+                        ? 'Tampilkan password'
+                        : 'Sembunyikan password',
+                    icon: Icon(
+                      _obscurePppoePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
+                  ),
                 ),
               ),
             ],

@@ -2,22 +2,26 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
-use App\Models\Customer;
-use App\Models\Company;
-use App\Models\User;
-use App\Models\BillingPayment;
 use App\Models\BalanceTopup;
-use App\Services\MikrotikService;
-use App\Services\WhatsappService; // 1. Import Service WA
+use App\Models\BillingPayment;
+use App\Models\Company;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\User;
+use App\Scopes\TenantScope;
+use App\Services\MikrotikService; // 1. Import Service WA
+use App\Services\WhatsappService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Carbon\Carbon;
+use Illuminate\Support\Facades\URL;
 
 class BillingController extends Controller
 {
     protected $mikrotik;
+
     protected $wa; // 2. Property baru untuk WA
 
     // 3. Inject WhatsappService di Constructor
@@ -25,6 +29,48 @@ class BillingController extends Controller
     {
         $this->mikrotik = $mikrotikService;
         $this->wa = $whatsappService;
+    }
+
+    /**
+     * Apakah user boleh mengakses pelanggan ini?
+     * - Superadmin: selalu
+     * - Admin: hanya pelanggan miliknya (admin_id)
+     * - Operator: hanya pelanggan yang di-assign ke dirinya (operator_id)
+     */
+    protected function canAccessCustomer($user, $customer): bool
+    {
+        if (! $user || ! $customer) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($user->isAdmin()) {
+            return (int) $customer->admin_id === (int) $user->id;
+        }
+
+        if ($user->isOperator()) {
+            return (int) $customer->operator_id === (int) $user->id;
+        }
+
+        return false;
+    }
+
+    /**
+     * Apakah user boleh melakukan aksi tagihan/keuangan untuk pelanggan ini?
+     */
+    protected function assertCanManageInvoice($user, $customer, bool $json = false)
+    {
+        if (! $this->canAccessCustomer($user, $customer)) {
+            if ($json) {
+                return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
+            }
+            abort(403, 'Akses ditolak.');
+        }
+
+        return null;
     }
 
     public function index(Request $request)
@@ -113,7 +159,7 @@ class BillingController extends Controller
         // Build a map of customer balances for the view
         $customerBalances = [];
         foreach ($invoices as $inv) {
-            if ($inv->customer && !isset($customerBalances[$inv->customer_id])) {
+            if ($inv->customer && ! isset($customerBalances[$inv->customer_id])) {
                 $customerBalances[$inv->customer_id] = (float) $inv->customer->balance;
             }
         }
@@ -123,7 +169,7 @@ class BillingController extends Controller
             ->where('status', 'unpaid')
             ->orderBy('due_date', 'asc')
             ->get();
-            
+
         $customerPriceMap = $customers->pluck('monthly_price', 'id')->toArray();
         $allArrearsMap = [];
         foreach ($allUnpaidInvoices as $arr) {
@@ -145,7 +191,7 @@ class BillingController extends Controller
             ->where('status', 'unpaid')
             ->where(function ($q) use ($month, $year) {
                 // Exclude invoices from the currently viewed period (they are the main rows)
-                $q->whereRaw("NOT (MONTH(due_date) = ? AND YEAR(due_date) = ?)", [$month, $year]);
+                $q->whereRaw('NOT (MONTH(due_date) = ? AND YEAR(due_date) = ?)', [$month, $year]);
             })
             ->orderBy('due_date', 'asc')
             ->get();
@@ -162,7 +208,7 @@ class BillingController extends Controller
         // Calculate period totals from billing_payments
         $total_excess_to_balance = BillingPayment::whereIn('invoice_id', $invoiceIdsAll)
             ->sum('excess_to_balance');
-            
+
         $total_balance_used = BillingPayment::whereIn('invoice_id', $invoiceIdsAll)
             ->sum('balance_used');
 
@@ -201,14 +247,14 @@ class BillingController extends Controller
         // Determine the latest billing period to disable actions on older periods
         $latestInvoiceQuery = Invoice::query();
         if ($user->role == 'operator') {
-            $latestInvoiceQuery->whereHas('customer', fn($q) => $q->where('operator_id', $user->id));
+            $latestInvoiceQuery->whereHas('customer', fn ($q) => $q->where('operator_id', $user->id));
         }
         $latestInvoice = $latestInvoiceQuery->orderBy('due_date', 'desc')->first();
         $isLatestPeriod = true;
         if ($latestInvoice) {
             $latestMonth = (int) Carbon::parse($latestInvoice->due_date)->format('m');
             $latestYear = (int) Carbon::parse($latestInvoice->due_date)->format('Y');
-            
+
             // Allow actions if selected period is >= latest generated period
             if ($year > $latestYear || ((int) $year === $latestYear && (int) $month >= $latestMonth)) {
                 $isLatestPeriod = true;
@@ -258,7 +304,7 @@ class BillingController extends Controller
         $allPreviousUnpaid = Invoice::whereIn('customer_id', $activeCustomerIds)
             ->where('status', 'unpaid')
             ->get();
-            
+
         $unpaidMap = [];
         foreach ($allPreviousUnpaid as $inv) {
             $unpaidMap[$inv->customer_id][] = $inv;
@@ -268,7 +314,7 @@ class BillingController extends Controller
         foreach ($activeCustomers as $customer) {
             $exists = in_array($customer->id, $existingInvoiceCustomerIds);
 
-            if (!$exists) {
+            if (! $exists) {
                 // Calculate previous arrears
                 $previousUnpaidInvoices = $unpaidMap[$customer->id] ?? [];
 
@@ -299,7 +345,7 @@ class BillingController extends Controller
                 ]);
 
                 // Mark old unpaid invoices as 'carried'
-                if ($previousUnderpayment > 0 && !empty($carriedInvoiceIds)) {
+                if ($previousUnderpayment > 0 && ! empty($carriedInvoiceIds)) {
                     Invoice::whereIn('id', $carriedInvoiceIds)
                         ->update([
                             'status' => 'carried',
@@ -334,7 +380,7 @@ class BillingController extends Controller
 
         return response()->json([
             'customers' => $customers,
-            'total' => $customers->count()
+            'total' => $customers->count(),
         ]);
     }
 
@@ -407,7 +453,7 @@ class BillingController extends Controller
         ]);
 
         // Mark old unpaid invoices as 'carried' so they won't be double-counted
-        if ($previousUnderpayment > 0 && !empty($carriedInvoiceIds)) {
+        if ($previousUnderpayment > 0 && ! empty($carriedInvoiceIds)) {
             Invoice::whereIn('id', $carriedInvoiceIds)
                 ->update([
                     'status' => 'carried',
@@ -483,7 +529,7 @@ class BillingController extends Controller
                 ]);
 
                 $autoPayStatus = 'partial_balance';
-                $autoPayMsg = ' (Saldo Rp ' . number_format($usedBalance, 0, ',', '.') . ' terpakai, sisa tagihan Rp ' . number_format($remaining, 0, ',', '.') . ')';
+                $autoPayMsg = ' (Saldo Rp '.number_format($usedBalance, 0, ',', '.').' terpakai, sisa tagihan Rp '.number_format($remaining, 0, ',', '.').')';
             }
         }
 
@@ -499,130 +545,163 @@ class BillingController extends Controller
         $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'due_date' => 'required|date',
-            'price' => 'nullable|numeric',
+            'price' => 'nullable|numeric|min:0',
         ]);
 
+        $user = Auth::user();
         $customer = Customer::findOrFail($request->customer_id);
 
-        if (Auth::user()->role == 'operator') {
-            if ($customer->operator_id != Auth::user()->id) {
-                return back()->with('error', 'Anda tidak berhak membuat tagihan untuk pelanggan ini.');
-            }
-        } elseif (Auth::user()->role == 'admin') {
-            if ($customer->admin_id != Auth::user()->id) {
-                return back()->with('error', 'Anda tidak berhak membuat tagihan untuk pelanggan ini.');
-            }
+        // Hanya operator yang meng-assign pelanggan ini / admin pemilik yang boleh membuat tagihan.
+        if (! $this->canAccessCustomer($user, $customer)) {
+            abort(403, 'Anda tidak berhak membuat tagihan untuk pelanggan ini.');
         }
 
-        // Check for ALL unpaid invoices from previous months
-        $previousUnpaidInvoices = Invoice::where('customer_id', $customer->id)
-            ->where('status', 'unpaid')
-            ->get();
+        // Harga: hanya Superadmin yang boleh override harga (validasi min:0).
+        // Admin & Operator selalu memakai harga langganan pelanggan.
+        $basePrice = ($user->isSuperAdmin() && $request->filled('price'))
+            ? (float) $request->price
+            : (float) ($customer->monthly_price ?? 0);
 
-        $previousUnderpayment = 0;
-        $carriedInvoiceIds = [];
-        foreach ($previousUnpaidInvoices as $unpaidInv) {
-            $unpaidPrice = $unpaidInv->price > 0 ? $unpaidInv->price : ($customer->monthly_price ?? 0);
-            $outstanding = $unpaidPrice - (float) $unpaidInv->amount_paid;
-            if ($outstanding > 0) {
-                $previousUnderpayment += $outstanding;
-                $carriedInvoiceIds[] = $unpaidInv->id;
-            }
+        if ($basePrice < 0) {
+            $basePrice = 0;
         }
 
-        $basePrice = $request->price ?? $customer->monthly_price;
-        $totalPrice = $basePrice + $previousUnderpayment;
+        $result = $this->storeInvoiceTransaction($customer, $request, $basePrice, $user);
 
-        $status = ($totalPrice == 0) ? 'paid' : 'unpaid';
+        $customer = $result['customer'];
+        $invoice = $result['invoice'];
+        $statusMsg = $result['status_msg'];
 
-        // Create invoice
-        $invoice = Invoice::create([
-            'customer_id' => $request->customer_id,
-            'admin_id' => $customer->admin_id,
-            'due_date' => $request->due_date,
-            'price' => $totalPrice,
-            'carried_underpayment' => $previousUnderpayment,
-            'status' => $status,
-            'paid_at' => ($status === 'paid') ? now() : null,
-            'payment_method' => ($status === 'paid') ? 'free' : null,
-        ]);
-
-        // Mark old unpaid invoices as 'carried' so they won't be double-counted
-        if ($previousUnderpayment > 0 && !empty($carriedInvoiceIds)) {
-            Invoice::whereIn('id', $carriedInvoiceIds)
-                ->update([
-                    'status' => 'carried',
-                    'underpayment' => 0,
-                ]);
-        }
-
-        // === AUTO-PAY FROM BALANCE ===
-        $balance = (float) $customer->balance;
-        $statusMsg = 'Tagihan manual berhasil dibuat!';
-
-        if ($status === 'paid') {
-            $statusMsg = 'Tagihan manual berhasil dibuat & lunas otomatis (Gratis / Harga 0).';
-            $customer->update(['is_active' => true]);
-            $this->enableMikrotik($customer->pppoe_username);
-        } elseif ($balance > 0) {
-            if ($balance >= $totalPrice) {
-                // Saldo cukup — lunas otomatis
-                $customer->balance -= $totalPrice;
-                $customer->save();
-
-                $invoice->update([
-                    'status' => 'paid',
-                    'amount_paid' => $totalPrice,
-                    'underpayment' => 0,
-                    'payment_method' => 'auto_balance',
-                    'paid_at' => now(),
-                ]);
-
-                BillingPayment::create([
-                    'invoice_id' => $invoice->id,
-                    'customer_id' => $customer->id,
-                    'admin_id' => Auth::id(),
-                    'amount' => $totalPrice,
-                    'method' => 'auto_balance',
-                    'balance_used' => $totalPrice,
-                    'excess_to_balance' => 0,
-                    'notes' => 'Auto-pay dari saldo saat buat tagihan manual',
-                ]);
-
-                $customer->update(['is_active' => true]);
+        if ($invoice->status === 'paid' || $result['paid_from_balance']) {
+            try {
                 $this->enableMikrotik($customer->pppoe_username);
-
-                $statusMsg = 'Tagihan manual dibuat & lunas otomatis dari saldo (Rp ' . number_format($totalPrice, 0, ',', '.') . ')';
-            } else {
-                // Saldo kurang — bayar sebagian
-                $usedBalance = $balance;
-                $remaining = $totalPrice - $usedBalance;
-
-                $customer->balance = 0;
-                $customer->save();
-
-                $invoice->update([
-                    'amount_paid' => $usedBalance,
-                    'underpayment' => $remaining,
-                    'payment_method' => 'auto_balance',
-                ]);
-
-                BillingPayment::create([
-                    'invoice_id' => $invoice->id,
-                    'customer_id' => $customer->id,
-                    'admin_id' => Auth::id(),
-                    'amount' => $usedBalance,
-                    'method' => 'auto_balance',
-                    'balance_used' => $usedBalance,
-                    'excess_to_balance' => 0,
-                    'notes' => 'Saldo terpakai sebagian saat buat tagihan manual',
-                ]);
-
-                $statusMsg = 'Tagihan manual dibuat. Saldo Rp ' . number_format($usedBalance, 0, ',', '.') . ' terpakai, sisa tagihan Rp ' . number_format($remaining, 0, ',', '.') . '.';
+            } catch (\Throwable $e) {
+                // Kegagalan router tidak boleh membatalkan penagihan.
             }
         }
 
         return back()->with('success', $statusMsg);
+    }
+
+    /**
+     * Logika pembuatan tagihan manual (dipisah agar mudah diuji & atomik).
+     *
+     * @return array{invoice: Invoice, customer: Customer, status_msg: string, paid_from_balance: bool}
+     */
+    private function storeInvoiceTransaction(Customer $customer, Request $request, float $basePrice, $user): array
+    {
+        return DB::transaction(function () use ($customer, $request, $basePrice, $user) {
+            // Kunci baris customer agar saldo & tagihan tidak race.
+            $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+
+            $previousUnpaidInvoices = Invoice::withoutGlobalScopes()
+                ->where('customer_id', $lockedCustomer->id)
+                ->where('status', 'unpaid')
+                ->get();
+
+            $previousUnderpayment = 0;
+            $carriedInvoiceIds = [];
+            foreach ($previousUnpaidInvoices as $unpaidInv) {
+                $unpaidPrice = $unpaidInv->price > 0 ? $unpaidInv->price : ($lockedCustomer->monthly_price ?? 0);
+                $outstanding = $unpaidPrice - (float) $unpaidInv->amount_paid;
+                if ($outstanding > 0) {
+                    $previousUnderpayment += $outstanding;
+                    $carriedInvoiceIds[] = $unpaidInv->id;
+                }
+            }
+
+            $totalPrice = $basePrice + $previousUnderpayment;
+            $status = ($totalPrice == 0) ? 'paid' : 'unpaid';
+
+            $invoice = Invoice::withoutGlobalScopes()->create([
+                'customer_id' => $lockedCustomer->id,
+                'admin_id' => $lockedCustomer->admin_id,
+                'due_date' => $request->due_date,
+                'price' => $totalPrice,
+                'carried_underpayment' => $previousUnderpayment,
+                'status' => $status,
+                'paid_at' => ($status === 'paid') ? now() : null,
+                'payment_method' => ($status === 'paid') ? 'free' : null,
+            ]);
+
+            if ($previousUnderpayment > 0 && ! empty($carriedInvoiceIds)) {
+                Invoice::withoutGlobalScopes()->whereIn('id', $carriedInvoiceIds)
+                    ->update([
+                        'status' => 'carried',
+                        'underpayment' => 0,
+                    ]);
+            }
+
+            $balance = (float) $lockedCustomer->balance;
+            $statusMsg = 'Tagihan manual berhasil dibuat!';
+            $paidFromBalance = false;
+
+            if ($status === 'paid') {
+                $statusMsg = 'Tagihan manual berhasil dibuat & lunas otomatis (Gratis / Harga 0).';
+                $lockedCustomer->update(['is_active' => true]);
+            } elseif ($balance > 0) {
+                if ($balance >= $totalPrice) {
+                    $lockedCustomer->balance -= $totalPrice;
+                    $lockedCustomer->save();
+
+                    $invoice->update([
+                        'status' => 'paid',
+                        'amount_paid' => $totalPrice,
+                        'underpayment' => 0,
+                        'payment_method' => 'auto_balance',
+                        'paid_at' => now(),
+                    ]);
+
+                    BillingPayment::create([
+                        'invoice_id' => $invoice->id,
+                        'customer_id' => $lockedCustomer->id,
+                        'admin_id' => $user->id,
+                        'amount' => $totalPrice,
+                        'method' => 'auto_balance',
+                        'balance_used' => $totalPrice,
+                        'excess_to_balance' => 0,
+                        'notes' => 'Auto-pay dari saldo saat buat tagihan manual',
+                    ]);
+
+                    $lockedCustomer->update(['is_active' => true]);
+                    $paidFromBalance = true;
+
+                    $statusMsg = 'Tagihan manual dibuat & lunas otomatis dari saldo (Rp '.number_format($totalPrice, 0, ',', '.').')';
+                } else {
+                    $usedBalance = $balance;
+                    $remaining = $totalPrice - $usedBalance;
+
+                    $lockedCustomer->balance = 0;
+                    $lockedCustomer->save();
+
+                    $invoice->update([
+                        'amount_paid' => $usedBalance,
+                        'underpayment' => $remaining,
+                        'payment_method' => 'auto_balance',
+                    ]);
+
+                    BillingPayment::create([
+                        'invoice_id' => $invoice->id,
+                        'customer_id' => $lockedCustomer->id,
+                        'admin_id' => $user->id,
+                        'amount' => $usedBalance,
+                        'method' => 'auto_balance',
+                        'balance_used' => $usedBalance,
+                        'excess_to_balance' => 0,
+                        'notes' => 'Saldo terpakai sebagian saat buat tagihan manual',
+                    ]);
+
+                    $statusMsg = 'Tagihan manual dibuat. Saldo Rp '.number_format($usedBalance, 0, ',', '.').' terpakai, sisa tagihan Rp '.number_format($remaining, 0, ',', '.').'.';
+                }
+            }
+
+            return [
+                'invoice' => $invoice,
+                'customer' => $lockedCustomer,
+                'status_msg' => $statusMsg,
+                'paid_from_balance' => $paidFromBalance,
+            ];
+        });
     }
 
     /**
@@ -637,13 +716,13 @@ class BillingController extends Controller
             if ($invoice->status == 'paid') {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Invoice sudah lunas.'
+                    'message' => 'Invoice sudah lunas.',
                 ]);
             }
 
             $user = Auth::user();
-            // Permission check
-            if ($user->role == 'operator' && $customer->operator_id != $user->id) {
+            // Permission check (admin tenant lain / operator lain ditolak)
+            if (! $this->canAccessCustomer($user, $customer)) {
                 return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
             }
 
@@ -653,58 +732,76 @@ class BillingController extends Controller
             if ($remainingToPay <= 0) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Tagihan ini sudah tidak memiliki sisa yang harus dibayar.'
+                    'message' => 'Tagihan ini sudah tidak memiliki sisa yang harus dibayar.',
                 ]);
             }
 
             $method = $request->input('payment_method'); // 'manual' or 'balance'
             $amountPaid = (float) $request->input('amount_paid', 0);
 
+            // Catatan: seluruh mutasi saldo & status invoice di bawah dibungkus
+            // transaksi + lock baris customer untuk mencegah double-spend/race.
             if ($method === 'balance') {
-                // Pay with customer balance
-                if ($customer->balance < $remainingToPay) {
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => 'Saldo tidak mencukupi. Saldo: Rp ' . number_format($customer->balance, 0, ',', '.') . ', Sisa Tagihan: Rp ' . number_format($remainingToPay, 0, ',', '.')
+                // Pay with customer balance — dibungkus transaksi + lock untuk cegah race.
+                $result = DB::transaction(function () use ($invoice, $customer, $remainingToPay, $displayPrice) {
+                    $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+                    $lockedInvoice = Invoice::lockForUpdate()->findOrFail($invoice->id);
+
+                    if ($lockedInvoice->status === 'paid') {
+                        return ['ok' => false, 'status' => 409, 'message' => 'Invoice sudah lunas.'];
+                    }
+
+                    if ((float) $lockedCustomer->balance < $remainingToPay) {
+                        return [
+                            'ok' => false,
+                            'status' => 422,
+                            'message' => 'Saldo tidak mencukupi. Saldo: Rp '.number_format($lockedCustomer->balance, 0, ',', '.').', Sisa Tagihan: Rp '.number_format($remainingToPay, 0, ',', '.'),
+                        ];
+                    }
+
+                    $lockedCustomer->balance -= $remainingToPay;
+                    $lockedCustomer->save();
+
+                    $lockedInvoice->update([
+                        'status' => 'paid',
+                        'amount_paid' => $displayPrice,
+                        'underpayment' => 0,
+                        'payment_method' => 'balance',
+                        'paid_at' => now(),
                     ]);
+                    $lockedCustomer->update(['is_active' => true]);
+
+                    BillingPayment::create([
+                        'invoice_id' => $lockedInvoice->id,
+                        'customer_id' => $lockedCustomer->id,
+                        'admin_id' => Auth::id(),
+                        'amount' => $remainingToPay,
+                        'method' => 'balance',
+                        'balance_used' => $remainingToPay,
+                        'excess_to_balance' => 0,
+                        'notes' => 'Pembayaran via saldo oleh '.Auth::user()->name,
+                    ]);
+
+                    return ['ok' => true, 'customer' => $lockedCustomer, 'invoice' => $lockedInvoice];
+                });
+
+                if (! $result['ok']) {
+                    return response()->json(['status' => 'error', 'message' => $result['message']], $result['status']);
                 }
 
-                // Deduct balance
-                $customer->balance -= $remainingToPay;
-                $customer->save();
-
-                // Mark as paid
-                $invoice->update([
-                    'status' => 'paid',
-                    'amount_paid' => $displayPrice,
-                    'underpayment' => 0,
-                    'payment_method' => 'balance',
-                    'paid_at' => now(),
-                ]);
-                $customer->update(['is_active' => true]);
-
-                // Record payment
-                BillingPayment::create([
-                    'invoice_id' => $invoice->id,
-                    'customer_id' => $customer->id,
-                    'admin_id' => Auth::id(),
-                    'amount' => $remainingToPay,
-                    'method' => 'balance',
-                    'balance_used' => $remainingToPay,
-                    'excess_to_balance' => 0,
-                    'notes' => 'Pembayaran via saldo oleh ' . Auth::user()->name,
-                ]);
+                $customer = $result['customer'];
+                $invoice = $result['invoice'];
 
                 // Mikrotik enable
                 $this->enableMikrotik($customer->pppoe_username);
 
                 // Send WA notification
                 $waRes = $this->sendPaymentNotification($invoice, $customer, $remainingToPay, 'balance', true);
-                $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: ' . $waRes['message'] . ')' : '');
+                $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: '.$waRes['message'].')' : '');
 
                 return response()->json([
                     'status' => 'success',
-                    'message' => 'Pembayaran via saldo berhasil.' . $waText . ' Sisa saldo: Rp ' . number_format($customer->balance, 0, ',', '.'),
+                    'message' => 'Pembayaran via saldo berhasil.'.$waText.' Sisa saldo: Rp '.number_format($customer->balance, 0, ',', '.'),
                     'customer' => $customer->name,
                 ]);
 
@@ -715,6 +812,15 @@ class BillingController extends Controller
 
                 $underpayment = max(0, $remainingToPay - $amountPaid);
                 $excessToBalance = max(0, $amountPaid - $remainingToPay);
+
+                // Re-check status di awal transaksi manual untuk mencegah pembayaran ganda.
+                $freshInvoice = Invoice::find($invoice->id);
+                if (! $freshInvoice || $freshInvoice->status === 'paid') {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Invoice sudah lunas atau tidak ditemukan.',
+                    ], 409);
+                }
 
                 if ($underpayment > 0) {
                     // Partial payment — status stays unpaid, record underpayment
@@ -739,19 +845,19 @@ class BillingController extends Controller
                         'method' => 'manual',
                         'balance_used' => 0,
                         'excess_to_balance' => 0,
-                        'notes' => 'Pembayaran sebagian oleh ' . Auth::user()->name,
+                        'notes' => 'Pembayaran sebagian oleh '.Auth::user()->name,
                     ]);
 
                     // Send WA notification for partial payment
                     $waRes = $this->sendPaymentNotification($invoice, $customer, $amountPaid, 'manual', false);
-                    $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: ' . $waRes['message'] . ')' : '');
+                    $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: '.$waRes['message'].')' : '');
 
                     // Process arrears payments (Opsi B: separate amount per arrear)
                     $arrearsResult = $this->processArrearsPayments($request, $customer);
 
-                    $msg = 'Pembayaran sebagian diterima. Kurang bayar: Rp ' . number_format($underpayment, 0, ',', '.') . $waText;
+                    $msg = 'Pembayaran sebagian diterima. Kurang bayar: Rp '.number_format($underpayment, 0, ',', '.').$waText;
                     if ($arrearsResult) {
-                        $msg .= '. ' . $arrearsResult;
+                        $msg .= '. '.$arrearsResult;
                     }
 
                     return response()->json([
@@ -786,7 +892,7 @@ class BillingController extends Controller
                             'amount' => $excessToBalance,
                             'balance_before' => $balanceBefore,
                             'balance_after' => (float) $customer->balance,
-                            'notes' => 'Kelebihan bayar tagihan #INV-' . str_pad($invoice->id, 5, '0', STR_PAD_LEFT),
+                            'notes' => 'Kelebihan bayar tagihan #INV-'.str_pad($invoice->id, 5, '0', STR_PAD_LEFT),
                             'invoice_id' => $invoice->id,
                         ]);
                     }
@@ -800,22 +906,22 @@ class BillingController extends Controller
                         'method' => 'manual',
                         'balance_used' => 0,
                         'excess_to_balance' => $excessToBalance,
-                        'notes' => 'Pembayaran lunas oleh ' . Auth::user()->name,
+                        'notes' => 'Pembayaran lunas oleh '.Auth::user()->name,
                     ]);
 
                     $this->enableMikrotik($customer->pppoe_username);
                     $waRes = $this->sendPaymentNotification($invoice, $customer, $amountPaid, 'manual', true);
-                    $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: ' . $waRes['message'] . ')' : '');
+                    $waText = isset($waRes['status']) && $waRes['status'] ? ' (WA Terkirim)' : (isset($waRes['message']) ? ' (WA Gagal: '.$waRes['message'].')' : '');
 
                     // Process arrears payments (Opsi B: separate amount per arrear)
                     $arrearsResult = $this->processArrearsPayments($request, $customer);
 
-                    $msg = 'Pembayaran lunas berhasil.' . $waText;
+                    $msg = 'Pembayaran lunas berhasil.'.$waText;
                     if ($excessToBalance > 0) {
-                        $msg .= ' Kelebihan Rp ' . number_format($excessToBalance, 0, ',', '.') . ' ditambahkan ke saldo.';
+                        $msg .= ' Kelebihan Rp '.number_format($excessToBalance, 0, ',', '.').' ditambahkan ke saldo.';
                     }
                     if ($arrearsResult) {
-                        $msg .= ' ' . $arrearsResult;
+                        $msg .= ' '.$arrearsResult;
                     }
 
                     return response()->json([
@@ -840,6 +946,11 @@ class BillingController extends Controller
     {
         $invoice = Invoice::with('customer')->findOrFail($id);
         $customer = $invoice->customer;
+
+        if (! $this->canAccessCustomer(Auth::user(), $customer)) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
+        }
+
         $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
 
         // Get arrears: other UNPAID invoices for this customer (outstanding > 0)
@@ -851,6 +962,7 @@ class BillingController extends Controller
             ->map(function ($arr) use ($customer) {
                 $arrPrice = $arr->price > 0 ? $arr->price : ($customer->monthly_price ?? 0);
                 $outstanding = $arrPrice - (float) $arr->amount_paid;
+
                 return [
                     'id' => $arr->id,
                     'due_date' => $arr->due_date,
@@ -858,10 +970,10 @@ class BillingController extends Controller
                     'price' => (float) $arrPrice,
                     'amount_paid' => (float) $arr->amount_paid,
                     'underpayment' => $outstanding,
-                    'underpayment_formatted' => 'Rp ' . number_format($outstanding, 0, ',', '.'),
+                    'underpayment_formatted' => 'Rp '.number_format($outstanding, 0, ',', '.'),
                 ];
             })
-            ->filter(fn($arr) => $arr['underpayment'] > 0)
+            ->filter(fn ($arr) => $arr['underpayment'] > 0)
             ->values();
 
         $remainingToPay = max(0, $displayPrice - (float) $invoice->amount_paid);
@@ -883,7 +995,7 @@ class BillingController extends Controller
                     $carriedDetails[] = [
                         'period' => Carbon::parse($ci->due_date)->locale('id')->isoFormat('MMMM Y'),
                         'amount' => $ciOutstanding,
-                        'amount_formatted' => 'Rp ' . number_format($ciOutstanding, 0, ',', '.'),
+                        'amount_formatted' => 'Rp '.number_format($ciOutstanding, 0, ',', '.'),
                     ];
                 }
             }
@@ -895,21 +1007,21 @@ class BillingController extends Controller
             'customer_id' => $customer->id,
             'internet_number' => $customer->internet_number,
             'price' => $displayPrice,
-            'price_formatted' => 'Rp ' . number_format($displayPrice, 0, ',', '.'),
+            'price_formatted' => 'Rp '.number_format($displayPrice, 0, ',', '.'),
             'base_price' => $basePrice,
-            'base_price_formatted' => 'Rp ' . number_format($basePrice, 0, ',', '.'),
+            'base_price_formatted' => 'Rp '.number_format($basePrice, 0, ',', '.'),
             'remaining_to_pay' => $remainingToPay,
-            'remaining_to_pay_formatted' => 'Rp ' . number_format($remainingToPay, 0, ',', '.'),
+            'remaining_to_pay_formatted' => 'Rp '.number_format($remainingToPay, 0, ',', '.'),
             'balance' => (float) $customer->balance,
-            'balance_formatted' => 'Rp ' . number_format($customer->balance, 0, ',', '.'),
+            'balance_formatted' => 'Rp '.number_format($customer->balance, 0, ',', '.'),
             'balance_sufficient' => $customer->balance >= $remainingToPay,
             'carried_underpayment' => (float) $invoice->carried_underpayment,
-            'carried_underpayment_formatted' => 'Rp ' . number_format($invoice->carried_underpayment, 0, ',', '.'),
+            'carried_underpayment_formatted' => 'Rp '.number_format($invoice->carried_underpayment, 0, ',', '.'),
             'carried_details' => $carriedDetails,
             'amount_paid' => (float) $invoice->amount_paid,
-            'amount_paid_formatted' => 'Rp ' . number_format($invoice->amount_paid, 0, ',', '.'),
+            'amount_paid_formatted' => 'Rp '.number_format($invoice->amount_paid, 0, ',', '.'),
             'underpayment' => (float) $invoice->underpayment,
-            'underpayment_formatted' => 'Rp ' . number_format($invoice->underpayment, 0, ',', '.'),
+            'underpayment_formatted' => 'Rp '.number_format($invoice->underpayment, 0, ',', '.'),
             'arrears' => $arrears,
         ]);
     }
@@ -921,6 +1033,11 @@ class BillingController extends Controller
     {
         $invoice = Invoice::with('customer')->findOrFail($id);
         $customer = $invoice->customer;
+
+        if (! $this->canAccessCustomer(Auth::user(), $customer)) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
+        }
+
         $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
 
         $payments = BillingPayment::where('invoice_id', $invoice->id)
@@ -945,18 +1062,18 @@ class BillingController extends Controller
                 'index' => $idx + 1,
                 'date' => Carbon::parse($payment->created_at)->locale('id')->isoFormat('D MMM Y, HH:mm'),
                 'amount' => (float) $payment->amount,
-                'amount_formatted' => 'Rp ' . number_format($payment->amount, 0, ',', '.'),
+                'amount_formatted' => 'Rp '.number_format($payment->amount, 0, ',', '.'),
                 'balance_used' => (float) $payment->balance_used,
-                'balance_used_formatted' => 'Rp ' . number_format($payment->balance_used, 0, ',', '.'),
+                'balance_used_formatted' => 'Rp '.number_format($payment->balance_used, 0, ',', '.'),
                 'excess_to_balance' => (float) $payment->excess_to_balance,
-                'excess_formatted' => 'Rp ' . number_format($payment->excess_to_balance, 0, ',', '.'),
+                'excess_formatted' => 'Rp '.number_format($payment->excess_to_balance, 0, ',', '.'),
                 'method' => $payment->method,
                 'method_label' => $methodLabel,
                 'notes' => $payment->notes,
                 'admin_name' => $payment->admin ? $payment->admin->name : '-',
                 'running_paid' => $runningPaid,
                 'remaining' => $remaining,
-                'remaining_formatted' => 'Rp ' . number_format($remaining, 0, ',', '.'),
+                'remaining_formatted' => 'Rp '.number_format($remaining, 0, ',', '.'),
             ];
         }
 
@@ -964,15 +1081,15 @@ class BillingController extends Controller
             'invoice_id' => $invoice->id,
             'customer_name' => $customer->name,
             'price' => $displayPrice,
-            'price_formatted' => 'Rp ' . number_format($displayPrice, 0, ',', '.'),
+            'price_formatted' => 'Rp '.number_format($displayPrice, 0, ',', '.'),
             'carried_underpayment' => (float) $invoice->carried_underpayment,
-            'carried_formatted' => 'Rp ' . number_format($invoice->carried_underpayment, 0, ',', '.'),
+            'carried_formatted' => 'Rp '.number_format($invoice->carried_underpayment, 0, ',', '.'),
             'base_price' => $displayPrice - (float) $invoice->carried_underpayment,
-            'base_price_formatted' => 'Rp ' . number_format($displayPrice - (float) $invoice->carried_underpayment, 0, ',', '.'),
+            'base_price_formatted' => 'Rp '.number_format($displayPrice - (float) $invoice->carried_underpayment, 0, ',', '.'),
             'total_paid' => (float) $invoice->amount_paid,
-            'total_paid_formatted' => 'Rp ' . number_format($invoice->amount_paid, 0, ',', '.'),
+            'total_paid_formatted' => 'Rp '.number_format($invoice->amount_paid, 0, ',', '.'),
             'underpayment' => (float) $invoice->underpayment,
-            'underpayment_formatted' => 'Rp ' . number_format($invoice->underpayment, 0, ',', '.'),
+            'underpayment_formatted' => 'Rp '.number_format($invoice->underpayment, 0, ',', '.'),
             'status' => $invoice->status,
             'payments' => $paymentList,
         ]);
@@ -984,56 +1101,69 @@ class BillingController extends Controller
     public function cancelSinglePayment($paymentId)
     {
         try {
+            $user = Auth::user();
             $payment = BillingPayment::findOrFail($paymentId);
             $invoice = Invoice::with('customer')->findOrFail($payment->invoice_id);
             $customer = $invoice->customer;
 
-            // Reverse balance effects
-            if ((float) $payment->excess_to_balance > 0) {
-                $customer->balance -= (float) $payment->excess_to_balance;
-            }
-            if ((float) $payment->balance_used > 0) {
-                $customer->balance += (float) $payment->balance_used;
-            }
-            if ($customer->balance < 0) {
-                $customer->balance = 0;
-            }
-            $customer->save();
-
-            // Recalculate invoice totals after removing this payment
-            $paymentAmount = (float) $payment->amount + (float) $payment->balance_used;
-            $newAmountPaid = max(0, (float) $invoice->amount_paid - $paymentAmount);
-
-            $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
-            $newUnderpayment = max(0, $displayPrice - $newAmountPaid);
-
-            // Delete the payment
-            $payment->delete();
-
-            // Determine new status
-            $remainingPayments = BillingPayment::where('invoice_id', $invoice->id)->count();
-            if ($newAmountPaid <= 0 || $remainingPayments === 0) {
-                $newStatus = 'unpaid';
-                $newAmountPaid = 0;
-                $newUnderpayment = 0;
-            } elseif ($newAmountPaid >= $displayPrice) {
-                $newStatus = 'paid';
-                $newUnderpayment = 0;
-            } else {
-                $newStatus = 'unpaid';
-                $newUnderpayment = $displayPrice - $newAmountPaid;
+            // Cek kepemilikan (admin tenant lain / operator lain ditolak)
+            if (! $this->canAccessCustomer($user, $customer)) {
+                return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
             }
 
-            $invoice->update([
-                'amount_paid' => $newAmountPaid,
-                'underpayment' => $newUnderpayment,
-                'status' => $newStatus,
-                'paid_at' => $newStatus === 'paid' ? $invoice->paid_at : null,
-                'payment_method' => $remainingPayments > 0 ? $invoice->payment_method : null,
-            ]);
+            $payment->load('invoice.customer');
+
+            DB::transaction(function () use ($payment, $invoice, $customer) {
+                $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+
+                // Reverse balance effects
+                if ((float) $payment->excess_to_balance > 0) {
+                    $lockedCustomer->balance -= (float) $payment->excess_to_balance;
+                }
+                if ((float) $payment->balance_used > 0) {
+                    $lockedCustomer->balance += (float) $payment->balance_used;
+                }
+                if ($lockedCustomer->balance < 0) {
+                    $lockedCustomer->balance = 0;
+                }
+                $lockedCustomer->save();
+
+                // Recalculate invoice totals after removing this payment
+                $paymentAmount = (float) $payment->amount + (float) $payment->balance_used;
+                $newAmountPaid = max(0, (float) $invoice->amount_paid - $paymentAmount);
+
+                $displayPrice = $invoice->price > 0 ? $invoice->price : ($lockedCustomer->monthly_price ?? 0);
+                $newUnderpayment = max(0, $displayPrice - $newAmountPaid);
+
+                // Delete the payment
+                $payment->delete();
+
+                // Determine new status
+                $remainingPayments = BillingPayment::where('invoice_id', $invoice->id)->count();
+                if ($newAmountPaid <= 0 || $remainingPayments === 0) {
+                    $newStatus = 'unpaid';
+                    $newAmountPaid = 0;
+                    $newUnderpayment = 0;
+                } elseif ($newAmountPaid >= $displayPrice) {
+                    $newStatus = 'paid';
+                    $newUnderpayment = 0;
+                } else {
+                    $newStatus = 'unpaid';
+                    $newUnderpayment = $displayPrice - $newAmountPaid;
+                }
+
+                $invoice->update([
+                    'amount_paid' => $newAmountPaid,
+                    'underpayment' => $newUnderpayment,
+                    'status' => $newStatus,
+                    'paid_at' => $newStatus === 'paid' ? $invoice->paid_at : null,
+                    'payment_method' => $remainingPayments > 0 ? $invoice->payment_method : null,
+                ]);
+            });
 
             // If status changed to unpaid, disable mikrotik
-            if ($newStatus === 'unpaid' && $invoice->getOriginal('status') === 'paid') {
+            $invoice->refresh();
+            if ($invoice->status === 'unpaid' && $invoice->getOriginal('status') === 'paid') {
                 try {
                     $pppoeUsername = $customer->pppoe_username;
                     if ($this->mikrotik->isConnected()) {
@@ -1049,10 +1179,12 @@ class BillingController extends Controller
             return response()->json([
                 'status' => 'success',
                 'message' => 'Pembayaran berhasil dibatalkan.',
-                'new_status' => $newStatus,
+                'new_status' => $invoice->status,
             ]);
         } catch (\Exception $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 500);
+            report($e);
+
+            return response()->json(['status' => 'error', 'message' => 'Gagal membatalkan pembayaran.'], 500);
         }
     }
 
@@ -1074,23 +1206,26 @@ class BillingController extends Controller
             $arrearId = $arrearPayment['id'] ?? null;
             $arrearAmount = (float) ($arrearPayment['amount'] ?? 0);
 
-            if (!$arrearId || $arrearAmount <= 0)
+            if (! $arrearId || $arrearAmount <= 0) {
                 continue;
+            }
 
             $arrearInvoice = Invoice::where('id', $arrearId)
                 ->where('customer_id', $customer->id)
                 ->where('status', 'unpaid')
                 ->first();
 
-            if (!$arrearInvoice)
+            if (! $arrearInvoice) {
                 continue;
+            }
 
             // Compute actual outstanding for this arrear
             $arrearPrice = $arrearInvoice->price > 0 ? $arrearInvoice->price : ($customer->monthly_price ?? 0);
             $currentOutstanding = $arrearPrice - (float) $arrearInvoice->amount_paid;
 
-            if ($currentOutstanding <= 0)
+            if ($currentOutstanding <= 0) {
                 continue;
+            }
 
             $newAmountPaid = (float) $arrearInvoice->amount_paid + $arrearAmount;
             $newUnderpayment = max(0, $currentOutstanding - $arrearAmount);
@@ -1115,12 +1250,14 @@ class BillingController extends Controller
         }
 
         $parts = [];
-        if ($paidCount > 0)
+        if ($paidCount > 0) {
             $parts[] = "$paidCount tunggakan dilunasi";
-        if ($partialCount > 0)
+        }
+        if ($partialCount > 0) {
             $parts[] = "$partialCount tunggakan dibayar sebagian";
+        }
 
-        return !empty($parts) ? implode(', ', $parts) . '.' : null;
+        return ! empty($parts) ? implode(', ', $parts).'.' : null;
     }
 
     /**
@@ -1144,11 +1281,15 @@ class BillingController extends Controller
     private function sendPaymentNotification($invoice, $customer, $amountPaid, $method, $isFullPayment = true)
     {
         try {
-            if (!empty($customer->phone)) {
+            if (! empty($customer->phone)) {
                 $tglBayar = Carbon::now()->locale('id')->isoFormat('D MMMM Y, HH:mm');
                 $nominal = number_format($amountPaid, 0, ',', '.');
                 $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
-                $linkDownload = route('frontend.invoice', $invoice->id);
+                $linkDownload = URL::temporarySignedRoute(
+                    'frontend.invoice',
+                    now()->addDays(7),
+                    ['id' => $invoice->id]
+                );
                 $metodeTeks = $method === 'balance' ? 'Saldo' : 'Manual';
                 $statusTeks = $isFullPayment ? 'LUNAS' : 'SEBAGIAN';
 
@@ -1164,24 +1305,26 @@ class BillingController extends Controller
                 $text .= "$linkDownload\n\n";
 
                 if ($isFullPayment) {
-                    $text .= "Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.";
+                    $text .= 'Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.';
                 } else {
                     $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
                     $sisaTagihan = max(0, $displayPrice - (float) $invoice->amount_paid);
-                    $text .= "Sisa tagihan yang harus dibayar: Rp " . number_format($sisaTagihan, 0, ',', '.') . ". Terima kasih.";
+                    $text .= 'Sisa tagihan yang harus dibayar: Rp '.number_format($sisaTagihan, 0, ',', '.').'. Terima kasih.';
                 }
 
                 $waResult = $this->wa->send($customer->phone, $text, $customer->admin_id);
-                if (!$waResult['status']) {
-                    Log::warning("Gagal mengirim notifikasi WA pembayaran ke {$customer->phone}: " . ($waResult['message'] ?? 'Unknown error'));
+                if (! $waResult['status']) {
+                    Log::warning("Gagal mengirim notifikasi WA pembayaran ke {$customer->phone}: ".($waResult['message'] ?? 'Unknown error'));
                 }
+
                 return $waResult;
             } else {
                 return ['status' => false, 'message' => 'Nomor HP pelanggan tidak terisi.'];
             }
         } catch (\Exception $e) {
-            Log::error("Exception saat kirim WA pembayaran: " . $e->getMessage());
-            return ['status' => false, 'message' => 'Exception: ' . $e->getMessage()];
+            Log::error('Exception saat kirim WA pembayaran: '.$e->getMessage());
+
+            return ['status' => false, 'message' => 'Exception: '.$e->getMessage()];
         }
     }
 
@@ -1198,68 +1341,80 @@ class BillingController extends Controller
                 return response()->json([
                     'status' => 'skipped',
                     'message' => 'Invoice sudah lunas.',
-                    'customer' => $invoice->customer->name
+                    'customer' => $invoice->customer->name,
                 ]);
             }
 
             $customer = $invoice->customer;
             $userPppoe = $customer->pppoe_username;
 
-            // Validasi Operator
-            if (Auth::user()->role == 'operator') {
-                if ($customer->operator_id != Auth::user()->id) {
-                    return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
-                }
+            // Validasi akses (operator harus pelanggannya; admin harus pemilik tenant).
+            if (! $this->canAccessCustomer(Auth::user(), $customer)) {
+                return response()->json(['status' => 'error', 'message' => 'Unauthorized'], 403);
             }
 
             $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
             $remainingToPay = max(0, $displayPrice - (float) $invoice->amount_paid);
 
-            // Update Database
-            $invoice->update([
-                'status' => 'paid',
-                'amount_paid' => $displayPrice,
-                'underpayment' => 0,
-                'payment_method' => 'manual',
-                'paid_at' => now(),
-            ]);
+            DB::transaction(function () use ($invoice, $customer, $displayPrice, $remainingToPay) {
+                $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+                $lockedInvoice = Invoice::lockForUpdate()->findOrFail($invoice->id);
 
-            \App\Models\BillingPayment::create([
-                'invoice_id' => $invoice->id,
-                'customer_id' => $customer->id,
-                'admin_id' => Auth::id(),
-                'amount' => $remainingToPay,
-                'method' => 'manual',
-                'balance_used' => 0,
-                'excess_to_balance' => 0,
-                'notes' => 'Pembayaran massal (Bayar Sekaligus)',
-            ]);
+                if ($lockedInvoice->status === 'paid') {
+                    return;
+                }
 
-            $customer->update(['is_active' => true]);
+                $lockedInvoice->update([
+                    'status' => 'paid',
+                    'amount_paid' => $displayPrice,
+                    'underpayment' => 0,
+                    'payment_method' => 'manual',
+                    'paid_at' => now(),
+                ]);
+
+                if ($remainingToPay > 0) {
+                    BillingPayment::create([
+                        'invoice_id' => $lockedInvoice->id,
+                        'customer_id' => $lockedCustomer->id,
+                        'admin_id' => Auth::id(),
+                        'amount' => $remainingToPay,
+                        'method' => 'manual',
+                        'balance_used' => 0,
+                        'excess_to_balance' => 0,
+                        'notes' => 'Pembayaran massal (Bayar Sekaligus)',
+                    ]);
+                }
+
+                $lockedCustomer->update(['is_active' => true]);
+            });
 
             // Eksekusi Mikrotik
-            $pesanMikrotik = "";
+            $pesanMikrotik = '';
             try {
                 if ($this->mikrotik->isConnected()) {
                     $this->mikrotik->setSecretStatus($userPppoe, 'enabled');
                     // Tidak kick koneksi aktif pelanggan
-                    $pesanMikrotik = "Mikrotik: Enabled.";
+                    $pesanMikrotik = 'Mikrotik: Enabled.';
                 } else {
-                    $pesanMikrotik = "Mikrotik: Gagal Konek.";
+                    $pesanMikrotik = 'Mikrotik: Gagal Konek.';
                 }
             } catch (\Exception $e) {
                 // Log error but don't fail the payment
-                $pesanMikrotik = "Mikrotik Error.";
+                $pesanMikrotik = 'Mikrotik Error.';
             }
 
             // --- KIRIM NOTIFIKASI WA (LUNAS) ---
-            $pesanWA = "";
+            $pesanWA = '';
             try {
-                if (!empty($customer->phone)) {
+                if (! empty($customer->phone)) {
                     $tglBayar = Carbon::now()->locale('id')->isoFormat('D MMMM Y, HH:mm');
                     $nominal = number_format($customer->monthly_price, 0, ',', '.');
                     $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
-                    $linkDownload = route('frontend.invoice', $invoice->id);
+                    $linkDownload = URL::temporarySignedRoute(
+                        'frontend.invoice',
+                        now()->addDays(7),
+                        ['id' => $invoice->id]
+                    );
 
                     $text = "*PEMBAYARAN DITERIMA*\n\n";
                     $text .= "Halo {$customer->name},\n";
@@ -1270,26 +1425,26 @@ class BillingController extends Controller
                     $text .= "✅ Status: LUNAS\n\n";
                     $text .= "📄 *Unduh Invoice (PDF):*\n";
                     $text .= "$linkDownload\n\n";
-                    $text .= "Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.";
+                    $text .= 'Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.';
 
                     $waResult = $this->wa->send($customer->phone, $text, $customer->admin_id);
-                    $pesanWA = $waResult['status'] ? "WA Terkirim." : ("WA Gagal: " . ($waResult['message'] ?? 'Error'));
+                    $pesanWA = $waResult['status'] ? 'WA Terkirim.' : ('WA Gagal: '.($waResult['message'] ?? 'Error'));
                 }
             } catch (\Exception $e) {
-                $pesanWA = "WA Error.";
+                $pesanWA = 'WA Error.';
             }
 
             return response()->json([
                 'status' => 'success',
                 'customer' => $customer->name,
-                'message' => "Sukses. $pesanMikrotik $pesanWA"
+                'message' => "Sukses. $pesanMikrotik $pesanWA",
             ]);
 
         } catch (\Exception $e) {
             return response()->json([
                 'status' => 'error',
                 'message' => $e->getMessage(),
-                'customer' => 'Unknown'
+                'customer' => 'Unknown',
             ], 500);
         }
     }
@@ -1303,62 +1458,81 @@ class BillingController extends Controller
         $customer = $invoice->customer;
         $userPppoe = $customer->pppoe_username;
 
-        // Validasi Operator
-        if (Auth::user()->role == 'operator') {
-            if ($customer->operator_id != Auth::user()->id) {
-                return back()->with('error', 'Akses Ditolak.');
-            }
+        // Validasi akses: operator hanya pelanggannya, admin hanya pelanggan miliknya.
+        if (! $this->canAccessCustomer(Auth::user(), $customer)) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        // Idempoten: jika sudah lunas, jangan buat pembayaran ganda.
+        if ($invoice->status === 'paid') {
+            return back()->with('error', 'Tagihan sudah lunas.');
         }
 
         $displayPrice = $invoice->price > 0 ? $invoice->price : ($customer->monthly_price ?? 0);
         $remainingToPay = max(0, $displayPrice - (float) $invoice->amount_paid);
 
-        // Update Database
-        $invoice->update([
-            'status' => 'paid',
-            'amount_paid' => $displayPrice,
-            'underpayment' => 0,
-            'payment_method' => 'manual',
-            'paid_at' => now(),
-        ]);
+        DB::transaction(function () use ($invoice, $customer, $displayPrice, $remainingToPay) {
+            $lockedCustomer = Customer::lockForUpdate()->findOrFail($customer->id);
+            $lockedInvoice = Invoice::lockForUpdate()->findOrFail($invoice->id);
 
-        \App\Models\BillingPayment::create([
-            'invoice_id' => $invoice->id,
-            'customer_id' => $customer->id,
-            'admin_id' => Auth::id(),
-            'amount' => $remainingToPay,
-            'method' => 'manual',
-            'balance_used' => 0,
-            'excess_to_balance' => 0,
-            'notes' => 'Pembayaran manual (Direct)',
-        ]);
+            if ($lockedInvoice->status === 'paid') {
+                return;
+            }
 
-        $customer->update(['is_active' => true]);
+            $lockedInvoice->update([
+                'status' => 'paid',
+                'amount_paid' => $displayPrice,
+                'underpayment' => 0,
+                'payment_method' => 'manual',
+                'paid_at' => now(),
+            ]);
+
+            if ($remainingToPay > 0) {
+                BillingPayment::create([
+                    'invoice_id' => $lockedInvoice->id,
+                    'customer_id' => $lockedCustomer->id,
+                    'admin_id' => Auth::id(),
+                    'amount' => $remainingToPay,
+                    'method' => 'manual',
+                    'balance_used' => 0,
+                    'excess_to_balance' => 0,
+                    'notes' => 'Pembayaran manual (Direct)',
+                ]);
+            }
+
+            $lockedCustomer->update(['is_active' => true]);
+        });
+
+        $customer->refresh();
+        $invoice->refresh();
 
         // Eksekusi Mikrotik
-        $pesanMikrotik = "";
+        $pesanMikrotik = '';
         try {
             if ($this->mikrotik->isConnected()) {
                 $this->mikrotik->setSecretStatus($userPppoe, 'enabled');
                 // Tidak kick koneksi aktif pelanggan
-                $pesanMikrotik = "Mikrotik: Enabled.";
+                $pesanMikrotik = 'Mikrotik: Enabled.';
             } else {
-                $pesanMikrotik = "Mikrotik: Gagal Konek.";
+                $pesanMikrotik = 'Mikrotik: Gagal Konek.';
             }
         } catch (\Exception $e) {
-            $pesanMikrotik = "Mikrotik Error: " . $e->getMessage();
+            $pesanMikrotik = 'Mikrotik Error: '.$e->getMessage();
         }
 
         // --- KIRIM NOTIFIKASI WA (LUNAS) ---
-        $pesanWA = "";
-        if (!empty($customer->phone)) {
+        $pesanWA = '';
+        if (! empty($customer->phone)) {
             $tglBayar = Carbon::now()->locale('id')->isoFormat('D MMMM Y, HH:mm');
             $nominal = number_format($customer->monthly_price, 0, ',', '.');
             $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
 
-            // 1. GENERATE LINK DOWNLOAD INVOICE
-            // Kita gunakan route frontend yang sudah ada
-            $linkDownload = route('frontend.invoice', $invoice->id);
+            // 1. GENERATE LINK DOWNLOAD INVOICE (signed URL, berlaku terbatas)
+            $linkDownload = URL::temporarySignedRoute(
+                'frontend.invoice',
+                now()->addDays(7),
+                ['id' => $invoice->id]
+            );
 
             $text = "*PEMBAYARAN DITERIMA*\n\n";
             $text .= "Halo {$customer->name},\n";
@@ -1372,10 +1546,10 @@ class BillingController extends Controller
             $text .= "📄 *Unduh Invoice (PDF):*\n";
             $text .= "$linkDownload\n\n";
 
-            $text .= "Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.";
+            $text .= 'Internet Anda sudah aktif kembali. Terima kasih atas kepercayaan Anda.';
 
             $waResult = $this->wa->send($customer->phone, $text, $customer->admin_id);
-            $pesanWA = $waResult['status'] ? "WA Terkirim." : ("WA Gagal: " . ($waResult['message'] ?? 'Error'));
+            $pesanWA = $waResult['status'] ? 'WA Terkirim.' : ('WA Gagal: '.($waResult['message'] ?? 'Error'));
         }
 
         return back()->with('success', "Pembayaran sukses! $pesanMikrotik $pesanWA");
@@ -1389,14 +1563,13 @@ class BillingController extends Controller
         $invoice = Invoice::with('customer')->findOrFail($id);
         $customer = $invoice->customer;
 
-        if ($invoice->status != 'paid')
+        if ($invoice->status != 'paid') {
             return back()->with('error', 'Gagal.');
+        }
 
-        // Validasi Operator
-        if (Auth::user()->role == 'operator') {
-            if ($customer->operator_id != Auth::user()->id) {
-                return back()->with('error', 'Akses Ditolak.');
-            }
+        // Validasi akses: admin tenant lain / operator lain ditolak
+        if (! $this->canAccessCustomer(Auth::user(), $customer)) {
+            abort(403, 'Akses ditolak.');
         }
 
         // === REVERSE SALDO: kembalikan excess_to_balance & balance_used ===
@@ -1436,26 +1609,26 @@ class BillingController extends Controller
             'amount_paid' => 0,
             'underpayment' => 0,
             'payment_method' => null,
-            'paid_at' => null
+            'paid_at' => null,
         ]);
         $customer->update(['is_active' => false]);
 
         // Eksekusi Mikrotik
         $userPppoe = $customer->pppoe_username;
-        $pesanMikrotik = "";
+        $pesanMikrotik = '';
         try {
             if ($this->mikrotik->isConnected()) {
                 $this->mikrotik->setSecretStatus($userPppoe, 'disabled');
                 // Tidak kick koneksi aktif pelanggan
-                $pesanMikrotik = "Mikrotik: Disabled.";
+                $pesanMikrotik = 'Mikrotik: Disabled.';
             }
         } catch (\Exception $e) {
-            $pesanMikrotik = "Mikrotik Error: " . $e->getMessage();
+            $pesanMikrotik = 'Mikrotik Error: '.$e->getMessage();
         }
 
         // --- KIRIM NOTIFIKASI WA (PEMBATALAN) ---
-        $pesanWA = "";
-        if (!empty($customer->phone)) {
+        $pesanWA = '';
+        if (! empty($customer->phone)) {
             $nominal = number_format($customer->monthly_price, 0, ',', '.');
             $periode = Carbon::parse($invoice->due_date)->locale('id')->isoFormat('MMMM Y');
 
@@ -1463,19 +1636,19 @@ class BillingController extends Controller
             $text .= "Halo {$customer->name},\n";
             $text .= "Mohon maaf, terjadi koreksi pada sistem kami. Status pembayaran tagihan periode *$periode* (Rp $nominal) telah dibatalkan menjadi **BELUM LUNAS**.\n\n";
             $text .= "Koneksi internet untuk sementara dinonaktifkan.\n";
-            $text .= "Silakan hubungi admin jika ini adalah kesalahan.";
+            $text .= 'Silakan hubungi admin jika ini adalah kesalahan.';
 
             $waResult = $this->wa->send($customer->phone, $text, $customer->admin_id);
-            $pesanWA = $waResult['status'] ? "WA Terkirim." : ("WA Gagal: " . ($waResult['message'] ?? 'Error'));
+            $pesanWA = $waResult['status'] ? 'WA Terkirim.' : ('WA Gagal: '.($waResult['message'] ?? 'Error'));
         }
 
         // Build pesan detail saldo
-        $pesanSaldo = "";
+        $pesanSaldo = '';
         if ($totalExcessReversed > 0) {
-            $pesanSaldo .= " Kelebihan saldo Rp " . number_format($totalExcessReversed, 0, ',', '.') . " dikembalikan dari saldo pelanggan.";
+            $pesanSaldo .= ' Kelebihan saldo Rp '.number_format($totalExcessReversed, 0, ',', '.').' dikembalikan dari saldo pelanggan.';
         }
         if ($totalBalanceRestored > 0) {
-            $pesanSaldo .= " Saldo Rp " . number_format($totalBalanceRestored, 0, ',', '.') . " dikembalikan ke pelanggan.";
+            $pesanSaldo .= ' Saldo Rp '.number_format($totalBalanceRestored, 0, ',', '.').' dikembalikan ke pelanggan.';
         }
 
         return back()->with('warning', "Pembayaran DIBATALKAN!{$pesanSaldo} $pesanMikrotik $pesanWA");
@@ -1485,12 +1658,12 @@ class BillingController extends Controller
     {
         $invoice = Invoice::findOrFail($id);
 
-        if (Auth::user()->role == 'operator') {
-            if ($invoice->customer->operator_id != Auth::user()->id)
-                abort(403);
+        if (! $this->canAccessCustomer(Auth::user(), $invoice->customer)) {
+            abort(403, 'Akses ditolak.');
         }
 
         $invoice->delete();
+
         return back()->with('success', 'Invoice berhasil dihapus.');
     }
 
@@ -1508,17 +1681,19 @@ class BillingController extends Controller
         $count = 0;
 
         if ($request->type == 'selected') {
-            if (!$request->ids) {
+            if (! $request->ids) {
                 return back()->with('error', 'Tidak ada tagihan yang dipilih.');
             }
 
             $invoices = Invoice::whereIn('id', $request->ids)->get();
             foreach ($invoices as $inv) {
                 // Permission Check
-                if ($user->role == 'operator' && $inv->customer->operator_id != $user->id)
+                if ($user->role == 'operator' && $inv->customer && $inv->customer->operator_id != $user->id) {
                     continue;
-                if ($user->role == 'admin' && $inv->admin_id != $user->id)
+                }
+                if ($user->role == 'admin' && $inv->admin_id != $user->id) {
                     continue;
+                }
 
                 $inv->delete();
                 $count++;
@@ -1526,7 +1701,7 @@ class BillingController extends Controller
 
         } else {
             // Delete ALL for Month/Year
-            if (!$request->month || !$request->year) {
+            if (! $request->month || ! $request->year) {
                 return back()->with('error', 'Parameter bulan/tahun tidak valid.');
             }
 
@@ -1551,22 +1726,23 @@ class BillingController extends Controller
     public function print($id)
     {
         $invoice = Invoice::with('customer')->findOrFail($id);
-        if (Auth::user()->role == 'operator') {
-            if ($invoice->customer->operator_id != Auth::user()->id)
-                abort(403);
+
+        if (! $this->canAccessCustomer(Auth::user(), $invoice->customer)) {
+            abort(403, 'Akses ditolak.');
         }
-        $company = Company::withoutGlobalScope(\App\Scopes\TenantScope::class)
+
+        $company = Company::withoutGlobalScope(TenantScope::class)
             ->where('admin_id', $invoice->admin_id)
             ->first();
 
         // Convert Logo to Base64 (Optional for print, but keeps view logic simple)
         $logoBase64 = null;
-        if ($company && !empty($company->logo_path)) {
-            $path = public_path('uploads/' . $company->logo_path);
+        if ($company && ! empty($company->logo_path)) {
+            $path = public_path('uploads/'.$company->logo_path);
             if (file_exists($path)) {
                 $type = pathinfo($path, PATHINFO_EXTENSION);
                 $data = file_get_contents($path);
-                $logoBase64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
+                $logoBase64 = 'data:image/'.$type.';base64,'.base64_encode($data);
             }
         }
 
@@ -1587,10 +1763,12 @@ class BillingController extends Controller
         $invoices = Invoice::whereIn('id', $request->ids)->get();
         foreach ($invoices as $inv) {
             // Permission Check
-            if ($user->role == 'operator' && $inv->customer->operator_id != $user->id)
+            if ($user->role == 'operator' && $inv->customer && $inv->customer->operator_id != $user->id) {
                 continue;
-            if ($user->role == 'admin' && $inv->admin_id != $user->id)
+            }
+            if ($user->role == 'admin' && $inv->admin_id != $user->id) {
                 continue;
+            }
 
             $inv->update(['due_date' => $request->due_date]);
             $count++;
@@ -1608,7 +1786,7 @@ class BillingController extends Controller
         $user = Auth::user();
 
         // Admin & Superadmin only
-        if (!in_array($user->role, ['admin', 'superadmin'])) {
+        if (! in_array($user->role, ['admin', 'superadmin'])) {
             return response()->json(['status' => 'error', 'message' => 'Akses ditolak. Hanya admin yang bisa membatalkan generate.'], 403);
         }
 
@@ -1674,7 +1852,7 @@ class BillingController extends Controller
         $monthName = Carbon::createFromFormat('!m', $month)->locale('id')->isoFormat('MMMM');
         $msg = "Berhasil membatalkan $deletedCount tagihan periode {$monthName} {$year}.";
         if ($restoredBalance > 0) {
-            $msg .= ' Saldo dikembalikan: Rp ' . number_format($restoredBalance, 0, ',', '.') . '.';
+            $msg .= ' Saldo dikembalikan: Rp '.number_format($restoredBalance, 0, ',', '.').'.';
         }
 
         return response()->json([

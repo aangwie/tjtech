@@ -2,17 +2,17 @@
 
 namespace App\Services;
 
-use RouterOS\Client;
-use RouterOS\Query;
-use RouterOS\Exceptions\ConnectException;
-use RouterOS\Exceptions\ClientException;
 use App\Models\RouterSetting;
 use Illuminate\Support\Facades\Cache;
+use RouterOS\Client;
+use RouterOS\Query;
 
 class MikrotikService
 {
     protected $client = null;
+
     protected $config = null;
+
     protected $connectionAttempted = false;
 
     public function __construct()
@@ -20,9 +20,13 @@ class MikrotikService
         // AMBIL YANG STATUSNYA AKTIF
         $this->config = RouterSetting::where('is_active', true)->first();
 
-        // Jika tidak ada yang aktif, ambil yang pertama saja (fallback)
-        if (!$this->config) {
-            $this->config = RouterSetting::first();
+        // Fallback ke router pertama HANYA untuk superadmin.
+        // Untuk tenant biasa, jangan pernah pakai router milik admin lain.
+        if (! $this->config) {
+            $user = auth()->user();
+            if ($user && $user->isSuperAdmin()) {
+                $this->config = RouterSetting::first();
+            }
         }
     }
 
@@ -38,8 +42,8 @@ class MikrotikService
                 ->where('admin_id', $adminId)
                 ->where('is_active', true)
                 ->first();
-            
-            if (!$config) {
+
+            if (! $config) {
                 $config = RouterSetting::withoutGlobalScopes()
                     ->where('admin_id', $adminId)
                     ->first();
@@ -60,14 +64,16 @@ class MikrotikService
         }
         $this->connectionAttempted = true;
 
-        if (!$this->config) {
+        if (! $this->config) {
             $this->client = null;
+
             return;
         }
 
         // If cache says router is offline, abort immediately to prevent timeout hanging
-        if (!$this->isConnected()) {
+        if (! $this->isConnected()) {
             $this->client = null;
+
             return;
         }
 
@@ -87,11 +93,11 @@ class MikrotikService
     // Cek status koneksi (dengan Caching)
     public function isConnected()
     {
-        if (!$this->config) {
+        if (! $this->config) {
             return false;
         }
 
-        $cacheKey = 'mikrotik_status_' . $this->config->id;
+        $cacheKey = 'mikrotik_status_'.$this->config->id;
 
         return Cache::remember($cacheKey, 30, function () {
             try {
@@ -102,6 +108,7 @@ class MikrotikService
                     'port' => (int) $this->config->port,
                     'timeout' => 2, // Fast check timeout
                 ]);
+
                 return $client !== null;
             } catch (\Throwable $e) {
                 return false;
@@ -112,6 +119,7 @@ class MikrotikService
     public function getClient()
     {
         $this->connect();
+
         return $this->client;
     }
 
@@ -119,13 +127,14 @@ class MikrotikService
     public function getActiveUsers()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             // /ppp/active/print
             $query = new Query('/ppp/active/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -136,13 +145,14 @@ class MikrotikService
     public function getSecrets()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             // /ppp/secret/print
             $query = new Query('/ppp/secret/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -153,7 +163,7 @@ class MikrotikService
     public function kickUser($username)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -165,7 +175,7 @@ class MikrotikService
             $activeUser = $this->client->query($queryFind)->read();
 
             // Jika user ditemukan sedang online
-            if (!empty($activeUser)) {
+            if (! empty($activeUser)) {
                 // Ambil .id (contoh: *1A)
                 $id = $activeUser[0]['.id'];
 
@@ -174,6 +184,7 @@ class MikrotikService
                     ->equal('.id', $id);
 
                 $this->client->query($queryKick)->read();
+
                 return true;
             }
         } catch (\Throwable $e) {
@@ -187,7 +198,7 @@ class MikrotikService
     public function setSecretStatus($username, $status = 'disabled') // status: 'disabled' atau 'enabled'
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -197,7 +208,7 @@ class MikrotikService
                 ->where('name', $username);
             $secret = $this->client->query($queryFind)->read();
 
-            if (!empty($secret)) {
+            if (! empty($secret)) {
                 $id = $secret[0]['.id'];
                 $value = ($status === 'disabled') ? 'yes' : 'no';
 
@@ -207,40 +218,43 @@ class MikrotikService
                     ->equal('disabled', $value);
 
                 $this->client->query($querySet)->read();
+
                 return true;
             }
         } catch (\Throwable $e) {
             return false;
         }
+
         return false;
     }
 
     // Ambil daftar Profile PPPoE (untuk Dropdown) - Caching
     public function getProfiles()
     {
-        if (!$this->config) {
+        if (! $this->config) {
             return [];
         }
 
-        $cacheKey = 'mikrotik_profiles_' . $this->config->id;
+        $cacheKey = 'mikrotik_profiles_'.$this->config->id;
 
         // Check if profiles are cached
         $cached = Cache::get($cacheKey);
-        if ($cached !== null && !empty($cached)) {
+        if ($cached !== null && ! empty($cached)) {
             return $cached;
         }
 
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/ppp/profile/print');
             $profiles = $this->client->query($query)->read();
-            if (!empty($profiles)) {
+            if (! empty($profiles)) {
                 Cache::put($cacheKey, $profiles, 600); // Cache for 10 minutes
             }
+
             return $profiles;
         } catch (\Throwable $e) {
             return [];
@@ -251,7 +265,7 @@ class MikrotikService
     public function addSecret($data)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -264,6 +278,7 @@ class MikrotikService
                 ->equal('comment', $data['comment'] ?? '');
 
             $this->client->query($query)->read();
+
             return true;
         } catch (\Throwable $e) {
             return false;
@@ -274,7 +289,7 @@ class MikrotikService
     public function removeSecret($username)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -283,15 +298,17 @@ class MikrotikService
             $queryFind = (new Query('/ppp/secret/print'))->where('name', $username);
             $user = $this->client->query($queryFind)->read();
 
-            if (!empty($user)) {
+            if (! empty($user)) {
                 $id = $user[0]['.id'];
                 $queryRemove = (new Query('/ppp/secret/remove'))->equal('.id', $id);
                 $this->client->query($queryRemove)->read();
+
                 return true;
             }
         } catch (\Throwable $e) {
             return false;
         }
+
         return false;
     }
 
@@ -299,12 +316,13 @@ class MikrotikService
     public function getInterfaces()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/interface/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -315,7 +333,7 @@ class MikrotikService
     public function getTraffic($interfaceName)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return ['rx' => 0, 'tx' => 0];
         }
 
@@ -327,7 +345,7 @@ class MikrotikService
 
             $result = $this->client->query($query)->read();
 
-            if (!empty($result)) {
+            if (! empty($result)) {
                 return [
                     'rx' => isset($result[0]['rx-bits-per-second']) ? $result[0]['rx-bits-per-second'] : 0,
                     'tx' => isset($result[0]['tx-bits-per-second']) ? $result[0]['tx-bits-per-second'] : 0,
@@ -344,7 +362,7 @@ class MikrotikService
     public function updateSecret($username, $data)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -367,6 +385,7 @@ class MikrotikService
             }
 
             $this->client->query($queryUpdate)->read();
+
             return true;
         } catch (\Throwable $e) {
             return false;
@@ -379,12 +398,13 @@ class MikrotikService
     public function getHotspotActive()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/ip/hotspot/active/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -395,12 +415,13 @@ class MikrotikService
     public function getHotspotUsers()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/ip/hotspot/user/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -411,12 +432,13 @@ class MikrotikService
     public function getDhcpLeases()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/ip/dhcp-server/lease/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -427,12 +449,13 @@ class MikrotikService
     public function getSimpleQueues()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/queue/simple/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -444,12 +467,13 @@ class MikrotikService
     public function getHotspotProfiles()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = new Query('/ip/hotspot/user/profile/print');
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -460,12 +484,13 @@ class MikrotikService
     public function getHotspotServers()
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return [];
         }
 
         try {
             $query = (new Query('/ip/hotspot/print'));
+
             return $this->client->query($query)->read();
         } catch (\Throwable $e) {
             return [];
@@ -475,7 +500,7 @@ class MikrotikService
     public function addHotspotUser($data)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -488,6 +513,7 @@ class MikrotikService
                 ->equal('comment', $data['comment'] ?? '');
 
             $this->client->query($query)->read();
+
             return true;
         } catch (\Throwable $e) {
             return false;
@@ -497,7 +523,7 @@ class MikrotikService
     public function removeHotspotUser($name)
     {
         $this->connect();
-        if (!$this->client) {
+        if (! $this->client) {
             return false;
         }
 
@@ -505,15 +531,17 @@ class MikrotikService
             $queryFind = (new Query('/ip/hotspot/user/print'))->where('name', $name);
             $user = $this->client->query($queryFind)->read();
 
-            if (!empty($user)) {
+            if (! empty($user)) {
                 $id = $user[0]['.id'];
                 $queryRemove = (new Query('/ip/hotspot/user/remove'))->equal('.id', $id);
                 $this->client->query($queryRemove)->read();
+
                 return true;
             }
         } catch (\Throwable $e) {
             return false;
         }
+
         return false;
     }
 }

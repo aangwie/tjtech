@@ -50,9 +50,16 @@
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-slate-900 dark:text-slate-300 mb-1">Password</label>
-                                    <input type="password" name="password" id="inputPass"
-                                        class="block w-full rounded-md border-0 py-1.5 text-slate-900 dark:text-white dark:bg-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-600 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
-                                        placeholder="******">
+                                    <div class="relative">
+                                        <input type="password" name="password" id="inputPass"
+                                            class="block w-full rounded-md border-0 py-1.5 pr-10 text-slate-900 dark:text-white dark:bg-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-600 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
+                                            placeholder="******">
+                                        <button type="button" data-toggle-password="inputPass"
+                                            aria-label="Tampilkan password" title="Tampilkan password"
+                                            class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                            <i class="fas fa-eye sm:text-sm"></i>
+                                        </button>
+                                    </div>
                                     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">*Kosongkan jika tidak ingin mengubah password saat
                                         edit.</p>
                                 </div>
@@ -207,7 +214,9 @@
 
     <script>
         function editRouter(data) {
-            document.getElementById('formTitle').innerHTML = '<i class="fas fa-edit mr-2"></i> Edit Router: ' + data.label;
+            const titleEl = document.getElementById('formTitle');
+            titleEl.innerHTML = '<i class="fas fa-edit mr-2"></i> Edit Router: ';
+            titleEl.appendChild(document.createTextNode(data.label));
             document.getElementById('inputId').value = data.id;
             document.getElementById('inputLabel').value = data.label;
             document.getElementById('inputHost').value = data.host;

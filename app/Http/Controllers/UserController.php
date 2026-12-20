@@ -2,19 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Company;
+use App\Models\Customer;
+use App\Models\Expense;
+use App\Models\Invoice;
+use App\Models\MailSetting;
+use App\Models\RouterSetting;
 use App\Models\User;
+use App\Models\WhatsappSetting;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use App\Models\WhatsappSetting;
-use App\Models\RouterSetting;
-use App\Models\MailSetting;
-use App\Models\Invoice;
-use App\Models\Expense;
-use App\Models\Customer;
-use App\Models\Company;
 
 class UserController extends Controller
 {
@@ -54,7 +54,7 @@ class UserController extends Controller
             'password' => 'required|min:6',
             'role' => 'required|in:superadmin,admin,operator',
             'parent_id' => 'nullable|exists:users,id',
-            'is_activated' => 'nullable|boolean'
+            'is_activated' => 'nullable|boolean',
         ]);
 
         $role = $request->role;
@@ -90,18 +90,18 @@ class UserController extends Controller
             $isSelf = ($user->id == $currentUser->id);
             $isOperator = ($user->parent_id == $currentUser->id && $user->role == User::ROLE_OPERATOR);
 
-            if (!$isSelf && !$isOperator) {
+            if (! $isSelf && ! $isOperator) {
                 abort(403, 'Akses Ditolak.');
             }
         }
 
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email,' . $id,
+            'email' => 'required|email|unique:users,email,'.$id,
             'role' => 'required|in:superadmin,admin,operator',
             'password' => 'nullable|min:6',
             'is_activated' => 'nullable|boolean',
-            'is_verified' => 'nullable|boolean'
+            'is_verified' => 'nullable|boolean',
         ]);
 
         $data = [
@@ -116,7 +116,7 @@ class UserController extends Controller
 
             // Manual Email Verification
             if ($request->has('is_verified')) {
-                if (!$user->email_verified_at) {
+                if (! $user->email_verified_at) {
                     $data['email_verified_at'] = now();
                 }
             } else {
@@ -194,31 +194,35 @@ class UserController extends Controller
             $user->delete();
 
             DB::commit();
+
             return back()->with('success', 'User dan seluruh data terkait berhasil dihapus.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Terjadi kesalahan saat menghapus user: ' . $e->getMessage());
+
+            return back()->with('error', 'Terjadi kesalahan saat menghapus user: '.$e->getMessage());
         }
     }
+
     public function suspendSubscription(Request $request, $id)
     {
-        if (!Auth::user()->isSuperAdmin()) {
+        if (! Auth::user()->isSuperAdmin()) {
             abort(403);
         }
 
         $user = User::findOrFail($id);
 
         // Toggle activation
-        $user->is_activated = !$user->is_activated;
+        $user->is_activated = ! $user->is_activated;
         $user->save();
 
         $status = $user->is_activated ? 'diaktifkan' : 'dinonaktifkan';
+
         return back()->with('success', "Paket dan akses user {$user->name} berhasil {$status}.");
     }
 
     public function removeSubscription(Request $request, $id)
     {
-        if (!Auth::user()->isSuperAdmin()) {
+        if (! Auth::user()->isSuperAdmin()) {
             abort(403);
         }
 

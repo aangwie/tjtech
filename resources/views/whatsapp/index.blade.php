@@ -40,6 +40,80 @@
                 </div>
             @endif
 
+            @if(Auth::user()->role === 'superadmin' && $gatewaySessionsSummary)
+                <!-- Superadmin: Ringkasan sesi WhatsApp semua admin pada Base URL global -->
+                <div class="mb-6 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="bg-emerald-600 px-6 py-4 border-b border-emerald-500 flex items-center justify-between">
+                        <h3 class="text-base font-bold text-white flex items-center">
+                            <i class="fas fa-users-gear mr-2"></i> Sesi WhatsApp Semua Admin
+                        </h3>
+                        <a href="{{ route('whatsapp.index') }}"
+                            class="text-[11px] font-bold text-white/90 hover:text-white underline">
+                            <i class="fas fa-rotate mr-1"></i> Muat Ulang
+                        </a>
+                    </div>
+                    <div class="p-5">
+                        <p class="text-[11px] text-slate-500 mb-3">
+                            Base URL gateway: <span class="font-mono font-bold text-slate-700">{{ $gatewaySessionsSummary['base_url'] }}</span>
+                        </p>
+
+                        <div class="grid grid-cols-3 gap-3 mb-4">
+                            <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-3 text-center">
+                                <div class="text-2xl font-black text-emerald-600">{{ $gatewaySessionsSummary['connected'] }}</div>
+                                <div class="text-[10px] font-bold text-emerald-700 uppercase tracking-wide">Terhubung</div>
+                            </div>
+                            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 text-center">
+                                <div class="text-2xl font-black text-slate-700">{{ $gatewaySessionsSummary['total_sessions'] }}</div>
+                                <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Sesi Aktif</div>
+                            </div>
+                            <div class="rounded-xl bg-indigo-50 border border-indigo-100 p-3 text-center">
+                                <div class="text-2xl font-black text-indigo-600">{{ $gatewaySessionsSummary['total_admins'] }}</div>
+                                <div class="text-[10px] font-bold text-indigo-700 uppercase tracking-wide">Total Admin</div>
+                            </div>
+                        </div>
+                        @if(! $gatewaySessionsSummary['reachable'])
+                            <div class="rounded-lg bg-red-50 border border-red-200 p-3 text-[11px] text-red-600">
+                                <i class="fas fa-triangle-exclamation mr-1"></i>
+                                Base URL gateway tidak dapat dibaca. {{ $gatewaySessionsSummary['message'] }}
+                            </div>
+                        @else
+                            <div class="space-y-2 max-h-72 overflow-y-auto">
+                                @foreach($admins as $adm)
+                                    @php $sess = $adminSessionMap[$adm->id] ?? null; @endphp
+                                    <div class="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2">
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-bold text-slate-800 truncate">
+                                                {{ $adm->name }}
+                                                <span class="ml-1 text-[10px] font-normal text-slate-400 capitalize">({{ $adm->role }})</span>
+                                            </p>
+                                            <p class="text-[10px] font-mono text-slate-400 truncate">{{ $sess['session'] ?? '-' }}</p>
+                                        </div>
+                                        <div class="text-right shrink-0">
+                                            @if(($sess['status'] ?? 'disconnected') === 'connected')
+                                                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span> Terhubung
+                                                </span>
+                                                @if(! empty($sess['number']))
+                                                    <p class="text-[10px] text-slate-500 mt-0.5"><i class="fab fa-whatsapp mr-1"></i>{{ $sess['number'] }}</p>
+                                                @endif
+                                            @elseif(($sess['status'] ?? '') === 'connecting')
+                                                <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-[10px] font-bold">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span> Menyiapkan
+                                                </span>
+                                            @else
+                                                <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-500 px-2 py-0.5 text-[10px] font-bold">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span> Terputus
+                                                </span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             <div class="bg-white rounded-2xl shadow-sm border border-slate-200 sticky top-24 overflow-hidden">
                 <div class="bg-indigo-600 px-6 py-4 border-b border-indigo-500">
                     <h3 class="text-base font-bold text-white flex items-center">
@@ -49,71 +123,27 @@
                 <div class="p-6">
                     <form action="{{ route('whatsapp.update') }}" method="POST">
                         @csrf
-                        <div class="space-y-4" x-data="{ waProvider: '{{ optional($setting)->wa_provider ?? 'api' }}' }">
-
-                            <!-- Provider Toggle -->
-                            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 mb-4">
-                                <label class="block text-sm font-bold text-slate-900 mb-3">Metode Pengiriman</label>
-                                <div class="grid grid-cols-2 gap-3">
-                                    <label
-                                        class="flex items-center justify-center p-3 rounded-lg border-2 cursor-pointer transition-all"
-                                        :class="waProvider === 'api' ? 'bg-indigo-50 border-indigo-600 text-indigo-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'">
-                                        <input type="radio" name="wa_provider" value="api" x-model="waProvider"
-                                            class="hidden">
-                                        <div class="text-center">
-                                            <i class="fas fa-cloud text-lg mb-1"></i>
-                                            <div class="text-xs font-bold uppercase">API External</div>
-                                        </div>
-                                    </label>
-                                    <label
-                                        class="flex items-center justify-center p-3 rounded-lg border-2 cursor-pointer transition-all"
-                                        :class="waProvider === 'gateway' ? 'bg-emerald-50 border-emerald-600 text-emerald-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'">
-                                        <input type="radio" name="wa_provider" value="gateway" x-model="waProvider"
-                                            class="hidden">
-                                        <div class="text-center">
-                                            <i class="fas fa-server text-lg mb-1"></i>
-                                            <div class="text-xs font-bold uppercase">Self-Gateway</div>
-                                        </div>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <!-- API external Fields -->
-                            <template x-if="waProvider === 'api'">
-                                <div class="space-y-4">
-                                    <div>
-                                        <label class="block text-sm font-bold text-slate-900 mb-1">Target URL / API
-                                            Host</label>
-                                        <input type="url" name="target_url"
-                                            class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-                                            placeholder="https://api.gateway.com/send"
-                                            value="{{ optional($setting)->target_url ?? '' }}">
-                                    </div>
-                                    <div>
-                                        <label class="block text-sm font-bold text-slate-900 mb-1">API Key
-                                            (Provider)</label>
-                                        <input type="text" name="api_key"
-                                            class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-                                            placeholder="Provider API Key" value="{{ optional($setting)->api_key ?? '' }}">
-                                    </div>
-                                    <div>
-                                        <label class="block text-sm font-bold text-slate-900 mb-1">Nomor Pengirim</label>
-                                        <input type="text" name="sender_number"
-                                            class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-                                            placeholder="628xxx" value="{{ optional($setting)->sender_number ?? '' }}">
-                                    </div>
-                                </div>
-                            </template>
+                        <div class="space-y-4">
+                            <input type="hidden" name="wa_provider" value="gateway">
 
                             <!-- Self-Gateway Fields -->
-                            <template x-if="waProvider === 'gateway'">
+                            <template x-if="true">
                                 <div class="space-y-4" x-data="whatsappGateway()">
                                     <div>
                                         <label class="block text-sm font-bold text-slate-900 mb-1">Base URL</label>
-                                        <input type="url" id="waGatewayUrl" name="wa_gateway_url"
-                                            class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-emerald-600 sm:text-sm sm:leading-6"
-                                            placeholder="http://gateway.billnesia.com"
-                                            value="{{ optional($setting)->wa_gateway_url ?: 'http://gateway.billnesia.com' }}">
+                                        @if(Auth::user()->role === 'superadmin')
+                                            <input type="url" id="waGatewayUrl" name="wa_gateway_url"
+                                                class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-emerald-600 sm:text-sm sm:leading-6"
+                                                placeholder="http://gateway.billnesia.com"
+                                                value="{{ optional($setting)->wa_gateway_url ?: $globalGatewayUrl }}">
+                                        @else
+                                            <input type="url" id="waGatewayUrl" disabled
+                                                class="block w-full rounded-md border-0 py-1.5 bg-slate-100 text-slate-600 shadow-sm ring-1 ring-inset ring-slate-200 sm:text-sm sm:leading-6 cursor-not-allowed"
+                                                value="{{ $effectiveGatewayUrl }}">
+                                            <p class="mt-1 text-[10px] text-slate-500">
+                                                Base URL ditetapkan oleh Superadmin. Anda cukup memindai QR untuk menghubungkan WhatsApp.
+                                            </p>
+                                        @endif
                                         <p class="mt-1 text-[10px] text-slate-500">
                                             Isi dengan host gateway saja, contoh:
                                             <span class="font-mono">http://gateway.billnesia.com</span>

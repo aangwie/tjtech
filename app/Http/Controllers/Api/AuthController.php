@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Support\ApiToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -24,11 +25,11 @@ class AuthController extends ApiController
 
         $user = User::where('email', $data['email'])->first();
 
-        if (!$user || !Hash::check($data['password'], $user->password)) {
+        if (! $user || ! Hash::check($data['password'], $user->password)) {
             return $this->fail('Email atau password salah.', 401);
         }
 
-        if (!$user->email_verified_at) {
+        if (! $user->email_verified_at) {
             return $this->fail(
                 'Email Anda belum diverifikasi. Silakan verifikasi melalui website terlebih dahulu.',
                 403
@@ -51,8 +52,15 @@ class AuthController extends ApiController
         ], 'Sesi aktif.');
     }
 
-    public function logout(): JsonResponse
+    public function logout(Request $request): JsonResponse
     {
+        $payload = ApiToken::parse((string) ($request->bearerToken() ?: $request->header('X-Api-Token')));
+
+        if ($payload && ! empty($payload['jti'])) {
+            $ttl = max(1, $payload['exp'] - now()->getTimestamp());
+            Cache::put('api_token_revoked:'.$payload['jti'], true, $ttl);
+        }
+
         return $this->ok(null, 'Anda telah keluar.');
     }
 }

@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Device;
 use App\Models\Customer;
+use App\Models\Device;
 use App\Services\MikrotikService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class DeviceController extends Controller
 {
@@ -16,6 +17,7 @@ class DeviceController extends Controller
     {
         $devices = Device::with('customer')->latest()->get();
         $customers = Customer::orderBy('name')->get();
+
         return view('devices.index', compact('devices', 'customers'));
     }
 
@@ -42,7 +44,7 @@ class DeviceController extends Controller
             'redaman' => 'nullable|string|max:50',
             'latitude' => 'nullable|string|max:50',
             'longitude' => 'nullable|string|max:50',
-            'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:500' // max 500kb
+            'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:500', // max 500kb
         ]);
 
         $data = $request->except('foto', 'out_details', 'enable_out');
@@ -56,17 +58,17 @@ class DeviceController extends Controller
         if ($request->has('enable_out') && $request->has('out_details')) {
             $outs = $request->input('out_details.out', []);
             $kets = $request->input('out_details.ket', []);
-            
+
             foreach ($outs as $index => $outVal) {
-                if (!empty($outVal) || !empty($kets[$index])) {
+                if (! empty($outVal) || ! empty($kets[$index])) {
                     $outDetails[] = [
                         'out' => $outVal,
-                        'ket' => $kets[$index] ?? ''
+                        'ket' => $kets[$index] ?? '',
                     ];
                 }
             }
         }
-        $data['out_details'] = !empty($outDetails) ? $outDetails : null;
+        $data['out_details'] = ! empty($outDetails) ? $outDetails : null;
 
         Device::create($data);
 
@@ -104,7 +106,7 @@ class DeviceController extends Controller
             'redaman' => 'nullable|string|max:50',
             'latitude' => 'nullable|string|max:50',
             'longitude' => 'nullable|string|max:50',
-            'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:500'
+            'foto' => 'nullable|image|mimes:jpeg,png,jpg|max:500',
         ]);
 
         $data = $request->except('foto', 'out_details', 'enable_out');
@@ -118,17 +120,17 @@ class DeviceController extends Controller
         if ($request->has('enable_out') && $request->has('out_details')) {
             $outs = $request->input('out_details.out', []);
             $kets = $request->input('out_details.ket', []);
-            
+
             foreach ($outs as $index => $outVal) {
-                if (!empty($outVal) || !empty($kets[$index])) {
+                if (! empty($outVal) || ! empty($kets[$index])) {
                     $outDetails[] = [
                         'out' => $outVal,
-                        'ket' => $kets[$index] ?? ''
+                        'ket' => $kets[$index] ?? '',
                     ];
                 }
             }
         }
-        $data['out_details'] = !empty($outDetails) ? $outDetails : null;
+        $data['out_details'] = ! empty($outDetails) ? $outDetails : null;
 
         $device->update($data);
 
@@ -140,10 +142,10 @@ class DeviceController extends Controller
      */
     public function destroy(Device $device)
     {
-        if ($device->foto && \Illuminate\Support\Facades\Storage::disk('hosting')->exists($device->foto)) {
-            \Illuminate\Support\Facades\Storage::disk('hosting')->delete($device->foto);
+        if ($device->foto && Storage::disk('hosting')->exists($device->foto)) {
+            Storage::disk('hosting')->delete($device->foto);
         }
-        
+
         $device->delete();
 
         return redirect()->route('devices.index')->with('success', 'Perangkat berhasil dihapus');
@@ -155,14 +157,14 @@ class DeviceController extends Controller
     public function getCustomerIp(Request $request, $id)
     {
         $customer = Customer::findOrFail($id);
-        
+
         try {
             $mikrotik = app(MikrotikService::class);
             if ($mikrotik->isConnected()) {
                 // Try Active Connections first
                 $activeUsers = collect($mikrotik->getActiveUsers());
                 $active = $activeUsers->firstWhere('name', $customer->pppoe_username);
-                
+
                 if ($active && isset($active['address'])) {
                     return response()->json(['ip_address' => $active['address']]);
                 }
@@ -170,7 +172,7 @@ class DeviceController extends Controller
                 // If not active, check Secrets (remote-address might be assigned)
                 $secrets = collect($mikrotik->getSecrets());
                 $secret = $secrets->firstWhere('name', $customer->pppoe_username);
-                
+
                 if ($secret && isset($secret['remote-address'])) {
                     return response()->json(['ip_address' => $secret['remote-address']]);
                 }
@@ -187,8 +189,8 @@ class DeviceController extends Controller
      */
     private function handlePhotoUpload($file, $oldPath = null)
     {
-        if ($oldPath && \Illuminate\Support\Facades\Storage::disk('hosting')->exists($oldPath)) {
-            \Illuminate\Support\Facades\Storage::disk('hosting')->delete($oldPath);
+        if ($oldPath && Storage::disk('hosting')->exists($oldPath)) {
+            Storage::disk('hosting')->delete($oldPath);
         }
 
         $extension = strtolower($file->getClientOriginalExtension());
@@ -205,18 +207,22 @@ class DeviceController extends Controller
             $image = @imagecreatefromjpeg($file->getRealPath());
         }
 
-        if (!$image) {
-            return $file->store('devices', 'hosting');
+        if (! $image) {
+            // Fallback: simpan dengan ekstensi aman (bukan nama asli klien).
+            $safeName = uniqid().time().'.jpg';
+            $file->storeAs('devices', $safeName, 'hosting');
+
+            return 'devices/'.$safeName;
         }
 
-        $filename = 'devices/' . uniqid() . time() . '.webp';
-        
+        $filename = 'devices/'.uniqid().time().'.webp';
+
         // Dapatkan root folder untuk disk hosting
         $hostingDiskRoot = config('filesystems.disks.hosting.root');
-        $fullPath = rtrim($hostingDiskRoot, '/') . '/' . $filename;
-        
+        $fullPath = rtrim($hostingDiskRoot, '/').'/'.$filename;
+
         $dir = dirname($fullPath);
-        if (!is_dir($dir)) {
+        if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
 

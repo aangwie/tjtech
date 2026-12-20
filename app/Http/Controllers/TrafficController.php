@@ -33,19 +33,20 @@ class TrafficController extends Controller
     public function data(Request $request)
     {
         $interface = $request->input('interface');
-        
+
         try {
             $data = $this->mikrotik->getTraffic($interface);
+
             return response()->json([
                 'status' => 'success',
                 'rx' => (int) $data['rx'],
-                'tx' => (int) $data['tx']
+                'tx' => (int) $data['tx'],
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'status' => 'error',
                 'rx' => 0,
-                'tx' => 0
+                'tx' => 0,
             ]);
         }
     }

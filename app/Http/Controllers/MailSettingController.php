@@ -2,16 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\MailSetting;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Mail;
 
 class MailSettingController extends Controller
 {
     public function index()
     {
         $setting = MailSetting::firstOrCreate([]);
+
         return view('mail.index', compact('setting'));
     }
 
@@ -26,12 +27,12 @@ class MailSettingController extends Controller
     public function sendTestEmail(Request $request)
     {
         $request->validate([
-            'email' => 'required|email'
+            'email' => 'required|email',
         ]);
 
         $setting = MailSetting::first();
 
-        if (!$setting || !$setting->mail_host) {
+        if (! $setting || ! $setting->mail_host) {
             return back()->with('error', 'Please configure and save SMTP settings first.');
         }
 
@@ -56,9 +57,9 @@ class MailSettingController extends Controller
                     ->subject('MikBill SMTP Connection Test');
             });
 
-            return back()->with('success', 'Test email sent successfully to ' . $toEmail);
+            return back()->with('success', 'Test email sent successfully to '.$toEmail);
         } catch (\Exception $e) {
-            return back()->with('error', 'Failed to send test email: ' . $e->getMessage());
+            return back()->with('error', 'Failed to send test email: '.$e->getMessage());
         }
     }
 }

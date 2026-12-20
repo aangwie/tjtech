@@ -344,9 +344,16 @@
                                 <div>
                                     <label
                                         class="block text-sm font-medium text-slate-900 dark:text-white mb-1">Password</label>
-                                    <input type="password" name="password"
-                                        class="block w-full rounded-md border-0 py-1.5 text-slate-900 dark:text-white dark:bg-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
-                                        :placeholder="passwordPlaceholder">
+                                    <div class="relative">
+                                        <input type="password" name="password" id="user_password"
+                                            class="block w-full rounded-md border-0 py-1.5 pr-10 text-slate-900 dark:text-white dark:bg-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-600 focus:ring-2 focus:ring-inset focus:ring-primary-600 sm:text-sm sm:leading-6"
+                                            :placeholder="passwordPlaceholder">
+                                        <button type="button" data-toggle-password="user_password"
+                                            aria-label="Tampilkan password" title="Tampilkan password"
+                                            class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none">
+                                            <i class="fas fa-eye sm:text-sm"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 
                                 @if(auth()->user()->isSuperAdmin())

@@ -8,8 +8,6 @@ use App\Http\Controllers\Api\StatsController;
 use App\Http\Controllers\Api\WhatsappController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/send-message', [WhatsappController::class, 'sendMessage']);
-
 /*
 |--------------------------------------------------------------------------
 | API Aplikasi Mobile
@@ -31,7 +29,7 @@ Route::middleware(['api.token', 'throttle:120,1'])->group(function () {
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy']);
 
     Route::get('/invoices', [InvoiceController::class, 'index']);
-    Route::patch('/invoices/{invoice}/paid', [InvoiceController::class, 'setPaid']);
+    Route::patch('/invoices/{invoice}/paid', [InvoiceController::class, 'setPaid'])->middleware('throttle:30,1');
 
     Route::prefix('monitor')->group(function () {
         Route::get('/', [MonitorController::class, 'overview']);
@@ -40,4 +38,7 @@ Route::middleware(['api.token', 'throttle:120,1'])->group(function () {
         Route::get('/static-users', [MonitorController::class, 'staticUsers']);
         Route::get('/simple-queues', [MonitorController::class, 'simpleQueues']);
     });
+
+    // Pengiriman WhatsApp via API key (token per-user di header X-Api-Token).
+    Route::post('/send-message', [WhatsappController::class, 'sendMessage'])->middleware('throttle:30,1');
 });

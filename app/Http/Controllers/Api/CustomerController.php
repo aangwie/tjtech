@@ -65,11 +65,11 @@ class CustomerController extends ApiController
 
         $user = $request->user();
 
-        if (!$user->isSuperAdmin()) {
+        if (! $user->isSuperAdmin()) {
             $admin = $user->isAdmin() ? $user : $user->parent;
             $plan = $admin?->plan;
 
-            if (!$plan) {
+            if (! $plan) {
                 return $this->fail(
                     'Layanan Anda belum diaktifkan (belum memiliki paket).',
                     403
@@ -88,7 +88,7 @@ class CustomerController extends ApiController
             }
         }
 
-        $profile = !empty($data['profile']) ? $data['profile'] : 'default';
+        $profile = ! empty($data['profile']) ? $data['profile'] : 'default';
         $isActive = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true;
         $operatorId = $user->isOperator() ? $user->id : null;
 
@@ -111,14 +111,14 @@ class CustomerController extends ApiController
         } catch (Throwable $e) {
             report($e);
 
-            return $this->fail('Gagal menyimpan pelanggan: ' . $e->getMessage(), 500);
+            return $this->fail('Gagal menyimpan pelanggan: '.$e->getMessage(), 500);
         }
 
         $warning = $this->syncNewSecretToRouter($user, [
             'username' => $data['pppoe_username'],
             'password' => $data['pppoe_password'],
             'profile' => $profile,
-            'comment' => $data['name'] . ' (' . $data['internet_number'] . ')',
+            'comment' => $data['name'].' ('.$data['internet_number'].')',
         ]);
 
         $this->forgetConnectionStats($user);
@@ -155,7 +155,7 @@ class CustomerController extends ApiController
             return $this->fail('Data pelanggan tidak valid.', 422, $e->errors());
         }
 
-        $profile = !empty($data['profile'])
+        $profile = ! empty($data['profile'])
             ? $data['profile']
             : ($customer->profile ?: 'default');
         $isActive = array_key_exists('is_active', $data)
@@ -176,7 +176,7 @@ class CustomerController extends ApiController
         } catch (Throwable $e) {
             report($e);
 
-            return $this->fail('Gagal memperbarui pelanggan: ' . $e->getMessage(), 500);
+            return $this->fail('Gagal memperbarui pelanggan: '.$e->getMessage(), 500);
         }
 
         $warning = $this->syncSecretUpdateToRouter($request->user(), $customer, $profile, $isActive);
@@ -200,7 +200,7 @@ class CustomerController extends ApiController
         } catch (Throwable $e) {
             report($e);
 
-            return $this->fail('Gagal menghapus pelanggan: ' . $e->getMessage(), 500);
+            return $this->fail('Gagal menghapus pelanggan: '.$e->getMessage(), 500);
         }
 
         $this->forgetConnectionStats($request->user());
@@ -210,7 +210,7 @@ class CustomerController extends ApiController
 
     private function forgetConnectionStats($user): void
     {
-        Cache::forget('api_connection_stats:' . $this->routerOwnerId($user));
+        Cache::forget('api_connection_stats:'.$this->routerOwnerId($user));
     }
 
     private function syncNewSecretToRouter($user, array $secret): ?string
