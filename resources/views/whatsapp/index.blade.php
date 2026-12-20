@@ -129,21 +129,13 @@
                             <!-- Self-Gateway Fields -->
                             <template x-if="true">
                                 <div class="space-y-4" x-data="whatsappGateway()">
+                                    @if(Auth::user()->role === 'superadmin')
                                     <div>
                                         <label class="block text-sm font-bold text-slate-900 mb-1">Base URL</label>
-                                        @if(Auth::user()->role === 'superadmin')
-                                            <input type="url" id="waGatewayUrl" name="wa_gateway_url"
-                                                class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-emerald-600 sm:text-sm sm:leading-6"
-                                                placeholder="http://gateway.billnesia.com"
-                                                value="{{ optional($setting)->wa_gateway_url ?: $globalGatewayUrl }}">
-                                        @else
-                                            <input type="url" id="waGatewayUrl" disabled
-                                                class="block w-full rounded-md border-0 py-1.5 bg-slate-100 text-slate-600 shadow-sm ring-1 ring-inset ring-slate-200 sm:text-sm sm:leading-6 cursor-not-allowed"
-                                                value="{{ $effectiveGatewayUrl }}">
-                                            <p class="mt-1 text-[10px] text-slate-500">
-                                                Base URL ditetapkan oleh Superadmin. Anda cukup memindai QR untuk menghubungkan WhatsApp.
-                                            </p>
-                                        @endif
+                                        <input type="url" id="waGatewayUrl" name="wa_gateway_url"
+                                            class="block w-full rounded-md border-0 py-1.5 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-emerald-600 sm:text-sm sm:leading-6"
+                                            placeholder="http://gateway.billnesia.com"
+                                            value="{{ optional($setting)->wa_gateway_url ?: $globalGatewayUrl }}">
                                         <p class="mt-1 text-[10px] text-slate-500">
                                             Isi dengan host gateway saja, contoh:
                                             <span class="font-mono">http://gateway.billnesia.com</span>
@@ -155,6 +147,7 @@
                                             Sesi gateway Anda: <span class="font-mono font-bold">{{ $gatewaySession }}</span>
                                         </p>
                                     </div>
+                                    @endif
 
                                     <!-- Gateway Connection Panel -->
                                     <div class="mt-4 border border-emerald-100 rounded-xl bg-emerald-50/30 overflow-hidden">
@@ -198,9 +191,11 @@
                                                     class="text-[10px] font-bold text-emerald-600 mb-2 uppercase italic tracking-widest">
                                                     Pindai QR untuk Menghubungkan WhatsApp</p>
                                                 <img :src="qr" class="w-48 h-48 mx-auto" alt="QR WhatsApp" />
+                                                @if(Auth::user()->role === 'superadmin')
                                                 <p class="text-[10px] text-slate-500 mt-2">
                                                     Sesi: <span class="font-mono font-bold" x-text="session"></span>
                                                 </p>
+                                                @endif
                                             </div>
 
                                             <!-- Menunggu QR -->
@@ -224,9 +219,11 @@
                                                 <p class="text-xs font-medium text-emerald-600 mt-1" x-show="number">
                                                     <i class="fab fa-whatsapp mr-1"></i> <span x-text="number"></span>
                                                 </p>
+                                                @if(Auth::user()->role === 'superadmin')
                                                 <p class="text-[10px] text-slate-400 mt-1">
                                                     Sesi: <span class="font-mono" x-text="session"></span>
                                                 </p>
+                                                @endif
                                                 <button type="button" @click="logout()"
                                                     class="mt-4 text-[10px] font-bold text-red-500 hover:text-red-700 underline uppercase tracking-widest">
                                                     <i class="fas fa-sign-out-alt mr-1"></i> Putuskan Koneksi
@@ -270,12 +267,14 @@
                                 </div>
                             @endif
 
+                            @if(Auth::user()->role === 'superadmin')
                             <div class="pt-4">
                                 <button type="submit"
                                     class="w-full justify-center rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-500 transition-all">
                                     <i class="fas fa-save mr-2"></i> Simpan Konfigurasi
                                 </button>
                             </div>
+                            @endif
                         </div>
                     </form>
                 </div>
