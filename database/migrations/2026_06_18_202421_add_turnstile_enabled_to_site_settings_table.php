@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('site_settings', function (Blueprint $table) {
-            $table->boolean('turnstile_enabled')->default(false)->after('turnstile_secret_key');
-        });
+        if (! Schema::hasColumn('site_settings', 'turnstile_enabled')) {
+            Schema::table('site_settings', function (Blueprint $table) {
+                $table->boolean('turnstile_enabled')->default(false)->after('turnstile_secret_key');
+            });
+        }
     }
 
     /**
@@ -21,8 +23,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('site_settings', function (Blueprint $table) {
-            $table->dropColumn('turnstile_enabled');
-        });
+        if (Schema::hasColumn('site_settings', 'turnstile_enabled')) {
+            Schema::table('site_settings', function (Blueprint $table) {
+                $table->dropColumn('turnstile_enabled');
+            });
+        }
     }
 };
