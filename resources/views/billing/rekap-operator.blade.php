@@ -293,9 +293,7 @@
                 responsive: true,
                 pageLength: 10,
                 ordering: true,
-                language: {
-                    url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/id.json'
-                }
+                language: window.DATATABLES_LANG_ID
             });
         });
 

@@ -1,4 +1,4 @@
-<nav class="bg-gradient-to-r from-orange-100 via-orange-50 to-white dark:bg-none dark:bg-slate-800 shadow-sm sticky top-0 z-50 border-b border-orange-100 dark:border-slate-700 transition-all duration-300"
+<nav class="bg-gradient-to-r from-orange-100/30 via-orange-50/30 to-white/30 dark:bg-none dark:bg-slate-800/30 backdrop-blur-md shadow-sm sticky top-0 z-50 border-b border-orange-100/50 dark:border-slate-700/50 transition-all duration-300"
     :class="sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'">
     <div class="px-4 sm:px-6 lg:px-8">
         <div class="flex h-16 justify-between">

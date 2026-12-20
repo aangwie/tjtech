@@ -150,6 +150,7 @@
         </div>
     </main>
 
+    @include('partials.datatables-lang-id')
     @stack('scripts')
     @include('partials.password-toggle-script')
 </body>

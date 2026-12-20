@@ -344,7 +344,7 @@
         $('#devicesTable').DataTable({
             dom: '<"flex flex-col sm:flex-row justify-between items-center mb-4"lf>rt<"flex flex-col sm:flex-row justify-between items-center mt-4"ip>',
             language: {
-                url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/id.json',
+                ...window.DATATABLES_LANG_ID,
                 search: "Cari:",
                 lengthMenu: "Tampilkan _MENU_ data",
                 info: "Menampilkan _START_ sampai _END_ dari _TOTAL_ data",
