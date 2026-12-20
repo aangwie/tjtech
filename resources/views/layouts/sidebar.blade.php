@@ -10,7 +10,7 @@
         sidebarOpen ? 'translate-x-0' : '-translate-x-full',
         sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
     ]"
-    class="fixed inset-y-0 left-0 z-[70] w-64 transform bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 transition-all duration-300 ease-in-out lg:translate-x-0 lg:z-30 flex flex-col"
+    class="fixed inset-y-0 left-0 z-[70] w-64 transform bg-white dark:bg-slate-800 lg:bg-transparent lg:bg-gradient-to-r lg:from-orange-100/30 lg:via-orange-50/30 lg:to-white/30 lg:dark:bg-none lg:dark:bg-slate-800/30 lg:backdrop-blur-md border-r border-slate-200 dark:border-slate-700/60 lg:border-orange-100/50 transition-all duration-300 ease-in-out lg:translate-x-0 lg:z-[80] flex flex-col"
     @click.away="if(window.innerWidth < 1024) sidebarOpen = false">
 
     {{-- Sidebar Header --}}
